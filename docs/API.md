@@ -30,7 +30,8 @@ import autoflix_cli.api as af
   | `coflix`        | Movies and series (VF/VOSTFR)                |
   | `anime-sama`    | Anime catalogue (VOSTFR, VF, VJ...)          |
   | `french-stream` | French catalogue (movies and series)         |
-  | `arkanime`      | Anime (Arkanime API)                         |
+  | `voiranime`     | Anime catalogue (VOSTFR/VF)                  |
+  | `franime`       | Anime catalogue (VO/VF)                      |
 
 - **Normalized data model** — every provider returns its own object types
   behind the scenes, but the API always exposes the same four classes:
@@ -98,7 +99,7 @@ The navigation primitive: resolves a provider URL into a normalized object,
 depending on what the URL actually points to.
 
 The provider is detected from the URL itself whenever possible
-(`coflix`, `anime-sama`, `french-stream`, `arkanime` in the URL), so a bare
+(`coflix`, `anime-sama`, `french-stream`, `voiranime` in the URL), so a bare
 URL works: `af.get("https://coflix.ac/serie/mercredi/")`. A clearly unknown
 URL raises a `ValueError` asking for an explicit provider.
 
@@ -136,13 +137,13 @@ loaded = af.get(season.episodes[0])    # Episode with .players loaded
 stream = af.extract(loaded.players[0])
 ```
 
-**Example — Arkanime (a single call gives the whole catalog entry):**
+**Example — VoirAnime (seasons and episodes are lazy):**
 
 ```python
-content = af.get("arkanime", "313")
-for season in content.seasons:
-    for episode in season.episodes:
-        print(episode.title, episode.players)
+content = af.get("voiranime", "https://voiranime.rip/frieren/")
+season = af.get(content.seasons[0])          # Content(kind="season")
+episode = af.get(season.seasons[0].episodes[0])  # Episode with players
+stream = af.extract(episode.players[0])
 ```
 
 ### `af.extract(url, headers=None, provider=None, return_subs=False)`
@@ -156,10 +157,10 @@ stream, subs = af.extract(embed_url, provider="coflix", return_subs=True)
 ```
 
 - `headers` — HTTP headers for the request. When omitted, sensible defaults
-  are derived from `provider` (e.g. the site `Referer`); coflix and arkanime
-  URLs are auto-initialized that way.
+  are derived from `provider` (e.g. the site `Referer`); coflix and
+  voiranime URLs are auto-initialized that way.
 - `provider` — where the embed URL came from (also inferred from a `Player`
-  argument, or from Arkanime shorthand URLs like `montmyoboky:1234`).
+  argument or from the URL itself).
 - `return_subs` — also return the subtitle URL: `(stream_url, subtitle_url)`.
 
 Returns the stream URL (`str`), or `None` when nothing could be extracted.

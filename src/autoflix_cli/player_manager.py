@@ -1014,7 +1014,7 @@ def _print_dev_stream_details(
 def _embed_domain(url: str, stream_url: str = None) -> str:
     """Host used for the Referer and the Alt-Used header.
 
-    Shorthand embeds (``montmyoboky:9646``) carry no host and resolve to a
+    Shorthand embeds (``provider:9646``) carry no host and resolve to a
     stream that lives on the provider, so the stream host is used instead.
     """
     parts = url.split("/")

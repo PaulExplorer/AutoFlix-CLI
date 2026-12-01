@@ -6,7 +6,7 @@
 // type        Which extractor in scraping/extractors/ resolves the m3u8.
 //             Values: default, xupload, sendvid, sibnet, uqload, vidoza,
 //             filemoon, kakaflix, myvidplay, vidmoly, embed4me, veev,
-//             xtremestream, montmyoboky, vidzy (alias of xupload), voe.
+//             xtremestream, vidzy (alias of xupload), voe.
 //
 // mode        DEFAULT MODE FOR EVERY PLAYER. "proxy" or "direct".
 //             Optional (defaults to "proxy"). Kept for backward
@@ -156,7 +156,6 @@
     "ext": "mp4",
   },
   "xtremestream": { "type": "xtremestream", "referrer": "path" },
-  "montmyoboky": {"type": "montmyoboky", "modes": { "mpv": "proxy" } },
   "vidzy": { "type": "xupload", "referrer": "https://vidzy.org/" },
   "voe": { "type": "voe", "modes": { "mpv": "proxy" } },
   "voe.sx": { "type": "voe", "modes": { "mpv": "proxy" }},

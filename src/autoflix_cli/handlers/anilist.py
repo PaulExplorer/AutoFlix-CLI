@@ -13,15 +13,14 @@ from ..cli_utils import (
     select_from_list,
 )
 from ..scraping import anime_sama as anime_sama_scraper
-from ..scraping import arkanime as arkanime_scraper
 from ..scraping import franime as franime_scraper
-from ..scraping.objects import ArkMovie
+from ..scraping import voiranime as voiranime_scraper
 from ..scraping.utils import NoEpisodesFoundError
 from ..tracker import tracker
 from . import anime_sama as anime_sama_handler
-from . import arkanime as arkanime_handler
 from . import franime as franime_handler
 from . import goldenanime
+from . import voiranime as voiranime_handler
 from .anilist_update import _update_anilist_progress
 from .playback import play_episode_flow
 
@@ -367,7 +366,7 @@ def _continue_watching_entry(user_id: int, entry: dict):
         print_info(f"Target: [cyan]{media_title}[/cyan] - Episode {next_episode_num}")
 
     # --- Provider Selection ---
-    providers = ["Anime-Sama (VF/VOSTFR)", "GoldenAnime (VO)", "⛩️ ArkAnime (Anime & Animations)", "FrAnime (VF/VOSTFR)", "← Back"]
+    providers = ["Anime-Sama (VF/VOSTFR)", "GoldenAnime (VO)", "📺 VoirAnime (VF/VOSTFR)", "FrAnime (VF/VOSTFR)", "← Back"]
     p_choice = select_from_list(providers, "Select Provider:")
 
     if p_choice == 4:  # Back
@@ -387,66 +386,58 @@ def _continue_watching_entry(user_id: int, entry: dict):
         )
         return
 
-    if p_choice == 2:  # ArkAnime
-        content = _search_and_select_series(arkanime_scraper, media_title, romaji_title)
-        if not content:
+    if p_choice == 2:  # VoirAnime
+        series = _search_and_select_series(voiranime_scraper, media_title, romaji_title)
+        if not series or not series.seasons:
+            if series and not series.seasons:
+                print_warning("No seasons found.")
             return
 
-        if isinstance(content, ArkMovie):
-            if not content.players:
-                print_warning("No players found.")
-                return
-            play_episode_flow(
-                provider_name="ArkAnime",
-                series_title=content.title,
-                season_title="Movie",
-                episode=content,
-                series_url=content.id,
-                season_url=content.id,
-                logo_url=content.img,
-                headers={"Referer": arkanime_scraper.website_origin},
-                anilist_id=media_id,
-            )
+        selected_season_access = _auto_select_season(series.seasons, media_title, romaji_title)
+        if not selected_season_access:
             return
 
-        series = content
-        if not series.seasons:
-            print_warning("No seasons found.")
+        print_info(f"Loading [cyan]{selected_season_access.title}[/cyan]...")
+        try:
+            season = voiranime_scraper.get_season(selected_season_access.url)
+        except Exception as e:
+            print_error(f"Could not load season: {e}")
             return
 
-        season = _auto_select_season(series.seasons, media_title, romaji_title)
-        if not season:
-            return
-        tracker.set_anilist_mapping("ArkAnime", series.title, media_id, season.title)
-
-        episodes = season.episodes
-        if not episodes:
+        langs = season.langs
+        if not langs:
             print_warning("No episodes found.")
             return
+
+        selected_lang = voiranime_handler._select_language(langs)
+        if selected_lang is None:
+            return
+        episodes = season.episodes[selected_lang]
+
+        tracker.set_anilist_mapping("VoirAnime", series.title, media_id, season.title)
 
         start_ep_idx = _auto_select_episode(episodes, next_episode_num)
         if start_ep_idx is None:
             return
 
-        class SeriesDummy:
-            def __init__(self, t): self.title = t
-        series_dummy = SeriesDummy(series.title)
-
         ep_idx = start_ep_idx
         while True:
             selected_episode = episodes[ep_idx]
+            if not voiranime_handler._resolve_episode_players(selected_episode):
+                break
+
             success = play_episode_flow(
-                provider_name="ArkAnime",
+                provider_name="VoirAnime",
                 series_title=series.title,
                 season_title=season.title,
                 episode=selected_episode,
-                series_url=series.id,
-                season_url=str(season.id),
+                series_url=series.url,
+                season_url=selected_season_access.url,
                 logo_url=series.img,
-                headers={"Referer": arkanime_scraper.website_origin},
+                headers={"Referer": voiranime_scraper.website_origin + "/"},
                 anilist_id=media_id,
-                anilist_callback=lambda episode=selected_episode: arkanime_handler._update_anilist_progress(
-                    "ArkAnime", series_dummy, season, episode
+                anilist_callback=lambda episode=selected_episode: _update_anilist_progress(
+                    "VoirAnime", series, season, episode
                 ),
             )
             if success and ep_idx + 1 < len(episodes):
@@ -454,6 +445,7 @@ def _continue_watching_entry(user_id: int, entry: dict):
                     ep_idx += 1
                     continue
             break
+        return
 
     if p_choice == 3:  # FrAnime
         series = _search_and_select_series(franime_scraper, media_title, romaji_title)
@@ -593,7 +585,7 @@ def _search_and_select_series(scraper, media_title, romaji_title):
     # Try to extract a clean name for printing without 'autoflix_cli.scraping.'
     scraper_name = scraper.__name__.split('.')[-1]
     if scraper_name == "anime_sama": scraper_name = "Anime-Sama"
-    elif scraper_name == "arkanime": scraper_name = "ArkAnime"
+    elif scraper_name == "voiranime": scraper_name = "VoirAnime"
     elif scraper_name == "franime": scraper_name = "FRAnime"
 
     print_info(f"Searching for '{media_title}' on {scraper_name}...")

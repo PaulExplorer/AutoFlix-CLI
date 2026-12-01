@@ -71,7 +71,7 @@ def test_unknown_provider_falls_back_to_full_path():
     assert (
         format_history_entry(
             {
-                "provider": "ArkAnime",
+                "provider": "VoirAnime",
                 "series_title": "Show",
                 "season_title": "Season 1",
                 "episode_title": "E1",

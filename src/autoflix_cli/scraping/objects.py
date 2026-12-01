@@ -95,28 +95,28 @@ class SamaSeries:
 
 
 @dataclass
-class ArkSeason:
-    id: str
-    title: str
-    episodes: list[Episode]
+class VoirEpisode(Episode):
+    """Episode whose players are parsed from its VoirAnime page."""
+
+    url: str = ""
+    lang: str = ""
 
 
 @dataclass
-class ArkSeries:
-    id: str
+class VoirSeason:
     title: str
-    img: str
-    genres: list[str]
-    seasons: list[ArkSeason]
+    url: str
+    langs: list[str]
+    episodes: dict[str, list[VoirEpisode]]
 
 
 @dataclass
-class ArkMovie:
-    id: str
+class VoirSeries:
     title: str
+    url: str
     img: str
     genres: list[str]
-    players: list[Player]
+    seasons: list[SeasonAccess]
 
 
 @dataclass

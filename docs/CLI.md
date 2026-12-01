@@ -26,7 +26,7 @@
 
 | Flag               | Action                                                  |
 | -------------------| --------------------------------------------------------|
-| `--provider NAME`  | Restrict to one provider: `coflix`, `anime-sama`, `french-stream`, `arkanime`. **Optional** — for `--url`/`--extract` it is detected from the URL itself. |
+| `--provider NAME`  | Restrict to one provider: `coflix`, `anime-sama`, `french-stream`, `voiranime`, `franime`. **Optional** — for `--url`/`--extract` it is detected from the URL itself. |
 | `--json`           | Machine-readable JSON output instead of a pretty table   |
 | `--version`        | Print the version                                        |
 
@@ -112,7 +112,8 @@ autoflix --providers
 #  coflix         Movies and series (VF/VOSTFR)
 #  anime-sama     Anime catalogue (VOSTFR, VF and more, seasons playable per language)
 #  french-stream  French catalogue (movies and series)
-#  arkanime       Anime (Arkanime API)
+#  voiranime      Anime catalogue (VOSTFR/VF, players resolved per episode)
+#  franime        Anime catalogue (VO/VF, players resolved per episode)
 ```
 
 ## Using with pipes

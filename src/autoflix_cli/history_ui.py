@@ -7,12 +7,12 @@ from .cli_utils import (
 )
 from .handlers import (
     anime_sama,
-    arkanime,
     coflix,
     franime,
     french_stream,
     goldenanime,
     goldenms,
+    voiranime,
 )
 from .tracker import tracker
 
@@ -30,8 +30,8 @@ def handle_resume(data):
         goldenanime.resume_goldenanime(data)
     elif provider == "GoldenMS":
         goldenms.resume_goldenms(data)
-    elif provider == "ArkAnime":
-        arkanime.resume_arkanime(data)
+    elif provider == "VoirAnime":
+        voiranime.resume_voiranime(data)
     elif provider == "FRAnime":
         franime.resume_franime(data)
 

@@ -12,7 +12,7 @@
 - 🌍 **Multi-language support:** Also supports English and other languages.
 - 🚀 **Easily extendable:** The architecture allows adding new languages and providers with ease.
 - 🎬 **Massive Library:**
-  - **French (VF & VOSTFR):** Reliable sources like **Coflix**, **French-Stream**, and **Anime‑Sama**.
+  - **French (VF & VOSTFR):** Reliable sources like **Coflix**, **French-Stream**, **Anime‑Sama**, **VoirAnime**, and **FRAnime**.
   - **English & Global:** A huge variety of sources (VidSrc, etc.) providing access to almost any movie or series.
 - ⛩️ **Anime:** Latest episodes from dedicated providers.
 - 🚫 **No ads, no trackers.**
