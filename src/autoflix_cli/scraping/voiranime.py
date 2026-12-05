@@ -18,7 +18,7 @@ from bs4 import BeautifulSoup
 from curl_cffi import requests as cffi_requests
 
 from ..proxy import DNS_OPTIONS
-from .config import portals
+from .config import portals, wait_portals
 from .objects import (
     Player,
     SearchResult,
@@ -58,7 +58,7 @@ def _origin_of(url):
     return url.rstrip("/")
 
 
-def get_website_url(portal=portals["voiranime"]):
+def get_website_url(portal=None):
     """Resolve and remember the site origin.
 
     Visiting the homepage first primes the cookies a real browser would
@@ -68,6 +68,10 @@ def get_website_url(portal=portals["voiranime"]):
 
     if website_origin:
         return website_origin
+
+    if portal is None:
+        wait_portals()
+        portal = portals["voiranime"]
 
     if not portal.startswith("http"):
         portal = "https://" + portal

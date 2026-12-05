@@ -21,7 +21,7 @@ website_origin = ""
 scraper = cffi_requests.Session(impersonate="chrome", curl_options=DNS_OPTIONS, allow_redirects=True)
 
 
-from .config import portals
+from .config import portals, wait_portals
 
 
 def _get(url, headers=None, retries=3):
@@ -35,11 +35,15 @@ def _get(url, headers=None, retries=3):
     raise RuntimeError(f"Unable to bypass BotBlocker for {url}")
 
 
-def get_website_url(portal=portals["coflix"]):
+def get_website_url(portal=None):
     global website_origin
 
     if website_origin:
         return
+
+    if portal is None:
+        wait_portals()
+        portal = portals["coflix"]
 
     if not portal.startswith("http"):
         portal = "https://" + portal

@@ -10,7 +10,7 @@ import os
 import time
 
 from ..cli_utils import print_warning
-from ..config_loader import load_config
+from ..config_loader import load_config_async
 from ..defaults import DEFAULT_KAKAFLIX_PLAYERS, DEFAULT_NEW_URL, DEFAULT_PLAYERS
 from .extractors.common import (
     extract_hls_url,
@@ -65,6 +65,9 @@ __all__ = [
     "scraper",
     "test_all_scrapers",
     "test_all_scrapers_verbose",
+    "wait_new_url",
+    "wait_players",
+    "wait_ready",
 ]
 
 # Local data dir (dev override, not shipped in the package wheel):
@@ -84,25 +87,49 @@ REMOTE_KAKAFLIX_URL = (
 
 # Player mapping: domain name -> parser type / configuration.
 # Order is: defaults -> remote -> local file (dev override in data/).
-players = load_config(
+# Initialized immediately from defaults + local, refreshed remotely in background.
+players: dict = {}
+_players_loader = load_config_async(
+    players,
     REMOTE_PLAYERS_URL,
     DEFAULT_PLAYERS,
     os.path.join(LOCAL_DATA_DIR, "players_info.jsonc"),
 )
 
 # URL replacements for compatibility
-new_url = load_config(
+new_url: dict = {}
+_new_url_loader = load_config_async(
+    new_url,
     REMOTE_NEW_URL_URL,
     DEFAULT_NEW_URL,
     os.path.join(LOCAL_DATA_DIR, "new_url.jsonc"),
 )
 
 # kakaflix supported players
-kakaflix_players = load_config(
+kakaflix_players: dict = {}
+_kakaflix_loader = load_config_async(
+    kakaflix_players,
     REMOTE_KAKAFLIX_URL,
     DEFAULT_KAKAFLIX_PLAYERS,
     os.path.join(LOCAL_DATA_DIR, "kakaflix_players.jsonc"),
 )
+
+
+def wait_players(timeout: float | None = None) -> dict:
+    """Wait until the remote players configuration has finished loading."""
+    return _players_loader.wait(timeout=timeout)
+
+
+def wait_new_url(timeout: float | None = None) -> dict:
+    """Wait until the remote URL replacement map has finished loading."""
+    return _new_url_loader.wait(timeout=timeout)
+
+
+def wait_ready(timeout: float | None = None) -> None:
+    """Wait until all remote player configurations have finished loading."""
+    _players_loader.wait(timeout=timeout)
+    _new_url_loader.wait(timeout=timeout)
+    _kakaflix_loader.wait(timeout=timeout)
 
 
 # Player type -> extractor function registry.
@@ -143,6 +170,8 @@ def get_hls_link(url: str, headers: dict | None = None, return_subs: bool = Fals
     """
     if headers is None:
         headers = {}
+
+    wait_players()
 
     # Find matching player and parse accordingly
     for player_name, config in players.items():
@@ -189,8 +218,10 @@ def is_supported(url: str) -> bool:
     url_lower = url.lower()
 
     if "kakaflix" in url_lower:
+        _kakaflix_loader.wait()
         return any(kp in url_lower for kp in kakaflix_players.keys())
 
+    wait_players()
     return any(player in url_lower for player in players.keys())
 
 
@@ -199,6 +230,7 @@ def match_player_config(url: str) -> tuple:
 
     Returns ``(config, embed_name)``, both empty when nothing matches.
     """
+    wait_players()
     for embed_name, config in players.items():
         if embed_name in url.lower():
             return config, embed_name

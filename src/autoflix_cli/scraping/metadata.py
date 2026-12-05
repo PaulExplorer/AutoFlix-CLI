@@ -21,7 +21,7 @@ import urllib.parse
 from curl_cffi import requests
 
 from ..log import log
-from .config import portals
+from .config import portals, wait_portals
 
 DEFAULT_TMDB_BASE = "https://theemoviedb.hexa.su/api/tmdb"
 TMDB_TIMEOUT = 10
@@ -36,6 +36,7 @@ _cache: dict[tuple, list[dict]] = {}
 
 def tmdb_base() -> str:
     """Base URL of the keyless TMDB proxy (overridable via portals)."""
+    wait_portals()
     return (portals.get("tmdb") or DEFAULT_TMDB_BASE).rstrip("/")
 
 

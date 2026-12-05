@@ -30,14 +30,18 @@ scraper = cffi_requests.Session(impersonate="chrome", curl_options=DNS_OPTIONS, 
 info_class = "info-value"
 
 
-from .config import portals
+from .config import portals, wait_portals
 
 
-def get_website_url(portal=portals["anime-sama"]):
+def get_website_url(portal=None):
     global website_origin
 
     if website_origin:
         return
+
+    if portal is None:
+        wait_portals()
+        portal = portals["anime-sama"]
 
     if portal.startswith("http"):
         response = scraper.get(portal)

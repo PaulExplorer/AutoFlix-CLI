@@ -5,7 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 
 from ...log import log
-from ..config import portals
+from ..config import portals, wait_portals
 from .language_tags import normalize_language
 from .matching import release_similarity
 from .models import Subtitle, SubtitleQuery
@@ -24,6 +24,7 @@ ANIMETOSHO_URL = "https://feed.animetosho.xyz"
 
 def default_providers() -> list[SubtitleProvider]:
     """The built-in keyless providers, ranked from most to least trusted."""
+    wait_portals()
     return [
         StremioSubtitleProvider(
             "OpenSubtitles (Homes)",

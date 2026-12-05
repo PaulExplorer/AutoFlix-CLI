@@ -1072,6 +1072,8 @@ def play_video(
         True if playback succeeded, False otherwise
     """
 
+    if hasattr(player, "wait_new_url"):
+        player.wait_new_url()
     if hasattr(player, "new_url") and isinstance(player.new_url, dict):
         for old, new in player.new_url.items():
             url = url.replace(old, new)

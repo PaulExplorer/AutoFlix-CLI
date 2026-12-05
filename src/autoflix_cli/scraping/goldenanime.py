@@ -5,7 +5,7 @@ import urllib.parse
 
 from curl_cffi import requests as cffi_requests
 
-from .config import portals
+from .config import PortalAttr
 
 scraper = cffi_requests.Session(impersonate="chrome", allow_redirects="safe")
 
@@ -66,15 +66,16 @@ class AnimeExtractor:
     # Ceiling for the blocking ``extract_vo`` (API clients, tests).
     EXTRACT_TIMEOUT = 60
 
-    def __init__(self):
-        self.bases = [
-            portals.get("aniwatch", "https://anivexa.otakunaija.name.ng"),
-            portals.get(
-                "aniwatch-fallback", "https://anivexa-api-navy.vercel.app"
-            ),
-            portals.get("aniwatch-fallback2", "https://bashapi.tech"),
+    bases = PortalAttr(
+        lambda p: [
+            p.get("aniwatch", "https://anivexa.otakunaija.name.ng"),
+            p.get("aniwatch-fallback", "https://anivexa-api-navy.vercel.app"),
+            p.get("aniwatch-fallback2", "https://bashapi.tech"),
         ]
-        self.referer = portals.get("aniwatch-referer", "https://anizone.to")
+    )
+    referer = PortalAttr(lambda p: p.get("aniwatch-referer", "https://anizone.to"))
+
+    def __init__(self):
         # anilist_id -> {base: payload}. Payloads are kept per base so a fast
         # but incomplete answer (bashapi only lists reanime) does not hide the
         # providers the slower bases know about.

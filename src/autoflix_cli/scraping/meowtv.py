@@ -9,7 +9,7 @@ endpoint.
 
 from curl_cffi import requests as cffi_requests
 
-from .config import portals
+from .config import PortalAttr
 
 scraper = cffi_requests.Session(impersonate="chrome", allow_redirects="safe")
 
@@ -30,11 +30,10 @@ REFERER = "https://meowtv.ru/"
 class MeowTVExtractor:
     """Resolve a TMDB movie/episode to HLS streams and subtitle tracks."""
 
-    def __init__(self):
-        self.api = portals.get("meowtv", "https://api.meowtv.ru").rstrip("/")
-        self.decrypt_api = portals.get(
-            "multi-decrypt", "https://enc-dec.app/api"
-        ).rstrip("/")
+    api = PortalAttr(lambda p: p.get("meowtv", "https://api.meowtv.ru").rstrip("/"))
+    decrypt_api = PortalAttr(
+        lambda p: p.get("multi-decrypt", "https://enc-dec.app/api").rstrip("/")
+    )
 
     def _headers(self):
         return {

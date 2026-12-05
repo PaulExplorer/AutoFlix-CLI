@@ -225,7 +225,8 @@ def _ready(provider: str):
         voiranime.get_website_url()
     elif provider == "franime":
         franime_scraper.get_website_url()
-    # french-stream has its origin at import time
+    elif provider == "french-stream":
+        french_stream.get_website_url()
 
 
 # ---------------------------------------------------------------------------

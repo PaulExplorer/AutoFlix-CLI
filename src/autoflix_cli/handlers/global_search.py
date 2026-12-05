@@ -56,6 +56,7 @@ _SOURCES = {
     },
     "french_stream": {
         "label": "French-Stream",
+        "website": french_stream_scraper.get_website_url,
         "search": french_stream_scraper.search,
         "open": french_stream.open_result,
     },
