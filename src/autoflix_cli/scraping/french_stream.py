@@ -4,7 +4,7 @@ from bs4 import BeautifulSoup
 from curl_cffi import requests as cffi_requests
 
 from ..proxy import DNS_OPTIONS
-from .config import portals
+from .config import portals, wait_portals
 from .objects import (
     Episode,
     FrenchStreamMovie,
@@ -13,14 +13,30 @@ from .objects import (
     SearchResult,
 )
 
-website_origin = portals["french-stream"]
-if not website_origin.startswith("http"):
-    website_origin = "https://" + website_origin
+website_origin = ""
 
 scraper = cffi_requests.Session(impersonate="chrome", curl_options=DNS_OPTIONS, allow_redirects="safe")
 
 
+def get_website_url(portal=None):
+    """Resolve and cache the French-Stream origin from portals."""
+    global website_origin
+
+    if website_origin:
+        return website_origin
+
+    if portal is None:
+        wait_portals()
+        portal = portals["french-stream"]
+
+    if not portal.startswith("http"):
+        portal = "https://" + portal
+    website_origin = portal.rstrip("/")
+    return website_origin
+
+
 def search(query: str) -> list[SearchResult]:
+    get_website_url()
     page_search = "/engine/ajax/search.php"
 
     data = {
@@ -89,6 +105,7 @@ def search(query: str) -> list[SearchResult]:
 
 
 def get_movie(url: str, content: str) -> FrenchStreamMovie:
+    get_website_url()
     soup = BeautifulSoup(content, "html5lib")
 
     title: str = soup.find("meta", {"property": "og:title"}).attrs["content"]
@@ -125,6 +142,7 @@ def get_movie(url: str, content: str) -> FrenchStreamMovie:
 
 
 def get_series_season(url: str, content: str) -> FrenchStreamSeason:
+    get_website_url()
     soup = BeautifulSoup(content, "html5lib")
 
     title: str = soup.find("meta", {"property": "og:title"}).attrs["content"]
@@ -170,6 +188,7 @@ def get_episodes_from_lang(lang: str, serie_info: dict):
 
 
 def get_content(url: str):
+    get_website_url()
     response = scraper.get(url)
     response.raise_for_status()
     content = response.text

@@ -37,7 +37,7 @@ from .player_manager import (
 )
 from .providers_registry import registry
 from .tracker import tracker
-from .update_checker import check_update
+from .update_checker import start_update_check
 
 _GITHUB_URL = "https://github.com/PaulExplorer/AutoFlix-CLI"
 _ISSUES_URL = "https://github.com/PaulExplorer/AutoFlix-CLI/issues"
@@ -265,9 +265,8 @@ def _run():
         key="french_stream",
     )
 
-    # Check for updates
-    if check_update():
-        pause()
+    # Start background update check without blocking the UI
+    update_check = start_update_check()
 
     # Check for language setup
     check_language_setup()
@@ -277,6 +276,9 @@ def _run():
 
     while True:
         clear_screen()
+        if update_check.show_if_ready():
+            pause()
+            clear_screen()
         print_header("AutoFlix CLI - Home")
 
         # 1. Continue Watching (History)
@@ -462,6 +464,7 @@ def _run():
             continue
 
         # Exit
+        update_check.show_if_ready()
         print_success("Goodbye!")
         proxy.stop_proxy_server()
         return

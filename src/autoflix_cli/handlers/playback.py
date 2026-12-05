@@ -141,10 +141,8 @@ def _print_dev_episode_context(
 ) -> None:
     """Show episode and embed details before resolving the stream."""
     embed_url = getattr(selected_player, "url", "")
-    matched = next(
-        (name for name in player.players if name in embed_url.lower()), "none"
-    )
-    config = player.players.get(matched, {})
+    config, matched = player.match_player_config(embed_url)
+    matched = matched or "none"
     print_info(f"[dev] episode URL: {getattr(episode, 'url', '')}")
     print_info(f"[dev] series URL: {series_url}")
     print_info(f"[dev] season URL: {season_url}")

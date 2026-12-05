@@ -28,6 +28,7 @@ def open_result(selection):
     Returns once playback ends or the user backs out (back to the
     search-results list in the handler flow).
     """
+    french_stream.get_website_url()
     print_info(f"Loading [cyan]{selection.title}[/cyan]...")
     content = french_stream.get_content(selection.url)
 
@@ -144,6 +145,7 @@ def open_result(selection):
 
 def handle_french_stream():
     """Handle French-Stream provider flow."""
+    french_stream.get_website_url()
     print_header("🇫🇷 French-Stream")
 
     while True:
@@ -171,6 +173,7 @@ def handle_french_stream():
 
 def resume_french_stream(data):
     """Resume French-Stream playback."""
+    french_stream.get_website_url()
     print_info(f"Resuming [cyan]{data['series_title']}[/cyan]...")
 
     data["series_url"] = resolve_url(data["series_url"], french_stream.website_origin)

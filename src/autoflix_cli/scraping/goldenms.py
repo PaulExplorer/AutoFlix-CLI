@@ -6,7 +6,7 @@ import time
 
 from curl_cffi import requests as cffi_requests
 
-from .config import portals
+from .config import PortalAttr
 
 scraper = cffi_requests.Session(impersonate="chrome", allow_redirects="safe")
 
@@ -94,11 +94,11 @@ class MediaExtractor:
     stream.playlistHeaders.
     """
 
-    def __init__(self):
-        # --- Source URLs loaded from source_portal.jsonc ---
-        self.vidlink_api = portals.get("vidlink", "https://vidlink.pro")
-        decrypt_api = portals.get("multi-decrypt", "https://enc-dec.app/api")
-        self.decrypt_api = decrypt_api.rstrip("/")
+    # --- Source URLs loaded from source_portal.jsonc ---
+    vidlink_api = PortalAttr(lambda p: p.get("vidlink", "https://vidlink.pro"))
+    decrypt_api = PortalAttr(
+        lambda p: p.get("multi-decrypt", "https://enc-dec.app/api").rstrip("/")
+    )
 
     def _cdn_headers(self, quality_headers=None):
         """Normalize per-quality headers onto VidLink's referer/origin."""

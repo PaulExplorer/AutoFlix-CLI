@@ -12,7 +12,7 @@ import re
 
 from curl_cffi import requests as cffi_requests
 
-from .config import portals
+from .config import PortalAttr
 
 scraper = cffi_requests.Session(impersonate="chrome", allow_redirects="safe")
 
@@ -31,11 +31,10 @@ AUDIO_TYPES = ("sub", "dub")
 class MegaPlayExtractor:
     """Resolve an AniList episode to one HLS manifest plus its subtitles."""
 
-    def __init__(self):
-        self.base = portals.get("megaplay", "https://megaplay.buzz").rstrip("/")
-        self.decrypt_api = portals.get(
-            "multi-decrypt", "https://enc-dec.app/api"
-        ).rstrip("/")
+    base = PortalAttr(lambda p: p.get("megaplay", "https://megaplay.buzz").rstrip("/"))
+    decrypt_api = PortalAttr(
+        lambda p: p.get("multi-decrypt", "https://enc-dec.app/api").rstrip("/")
+    )
 
     def _headers(self):
         return {
