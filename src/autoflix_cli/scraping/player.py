@@ -24,7 +24,6 @@ from .extractors.filemoon import (
     get_hls_link_filemoon,
 )
 from .extractors.kakaflix import get_hls_link_kakaflix
-from .extractors.montmyoboky import get_hls_link_montmyoboky
 from .extractors.myvidplay import get_hls_link_myvidplay
 from .extractors.sendvid import get_hls_link_sendvid
 from .extractors.sibnet import get_hls_link_sibnet
@@ -46,7 +45,6 @@ __all__ = [
     "get_hls_link_embed4me",
     "get_hls_link_filemoon",
     "get_hls_link_kakaflix",
-    "get_hls_link_montmyoboky",
     "get_hls_link_myvidplay",
     "get_hls_link_sendvid",
     "get_hls_link_sibnet",
@@ -124,7 +122,6 @@ PLAYER_EXTRACTORS = {
     "embed4me": get_hls_link_embed4me,
     "veev": get_hls_link_veev,
     "xtremestream": get_hls_link_xtremestream,
-    "montmyoboky": get_hls_link_montmyoboky,
     "vidzy": get_hls_link_vidzy,
     "xupload": get_hls_link_xupload,
     "voe": get_hls_link_voe,

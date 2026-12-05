@@ -21,12 +21,12 @@ from ..cli_utils import (
 )
 from ..providers_registry import registry
 from ..scraping import anime_sama as anime_sama_scraper
-from ..scraping import arkanime as arkanime_scraper
 from ..scraping import coflix as coflix_scraper
 from ..scraping import franime as franime_scraper
 from ..scraping import french_stream as french_stream_scraper
+from ..scraping import voiranime as voiranime_scraper
 from ..tracker import tracker
-from . import anime_sama, arkanime, coflix, franime, french_stream
+from . import anime_sama, coflix, franime, french_stream, voiranime
 
 # provider key -> search/open entry points
 _SOURCES = {
@@ -42,11 +42,11 @@ _SOURCES = {
         "search": franime_scraper.search,
         "open": franime.open_result,
     },
-    "arkanime": {
-        "label": "ArkAnime",
-        "website": arkanime_scraper.get_website_url,
-        "search": arkanime_scraper.search,
-        "open": arkanime.open_result,
+    "voiranime": {
+        "label": "VoirAnime",
+        "website": voiranime_scraper.get_website_url,
+        "search": voiranime_scraper.search,
+        "open": voiranime.open_result,
     },
     "coflix": {
         "label": "Coflix",

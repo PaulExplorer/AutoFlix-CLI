@@ -16,13 +16,13 @@ from .cli_utils import (
 from .handlers import (
     anilist,
     anime_sama,
-    arkanime,
     coflix,
     franime,
     french_stream,
     global_search,
     goldenanime,
     goldenms,
+    voiranime,
 )
 from .handlers.devtest import (
     handle_dev_playback_mode_test,
@@ -235,10 +235,10 @@ def _run():
         key="franime",
     )
     registry.register(
-        "⛩️ ArkAnime (Anime & Animations)",
-        arkanime.handle_arkanime,
-        supported_languages=["fr", "en"], # Assuming multi or depending on ArkAnime source
-        key="arkanime",
+        "📺 VoirAnime (Anime VF/VOSTFR)",
+        voiranime.handle_voiranime,
+        supported_languages=["fr"],
+        key="voiranime",
     )
     registry.register(
         "✨ GoldenAnime (VO and Subtitles)",

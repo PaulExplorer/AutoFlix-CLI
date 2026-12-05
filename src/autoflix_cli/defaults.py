@@ -123,7 +123,6 @@ DEFAULT_PLAYERS = {
     "coflix.upn": {"type": "embed4me"},
     "veev": {"type": "veev", "ext": "mp4"},
     "xtremestream": {"type": "xtremestream", "referrer": "path"},
-    "montmyoboky": {"type": "montmyoboky"},
     "vidzy": { "type": "xupload", "referrer": "https://vidzy.org/", },
     "voe": { "type": "voe" },
     "voe.sx": { "type": "voe" },
@@ -156,7 +155,7 @@ DEFAULT_KAKAFLIX_PLAYERS = {
 DEFAULT_SOURCE_PORTAL = {
     "french-stream": "https://french-stream.one",
     "anime-sama": "https://anime-sama.pw",
-    "arkanime": "https://arkanim.net",
+    "voiranime": "https://voiranime.rip",
     "coflix": "https://coflix.domains",
     "aniwatch": "https://anivexa.otakunaija.name.ng",
     "aniwatch-fallback": "https://anivexa-api-navy.vercel.app",

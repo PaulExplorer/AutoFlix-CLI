@@ -253,10 +253,10 @@ def test_embed_domain_from_embed_url():
 
 
 def test_embed_domain_falls_back_to_stream_for_shorthand():
-    # Shorthand embeds (montmyoboky:535) carry no host; the stream does.
+    # Shorthand embeds (provider:535) carry no host; the stream does.
     assert (
-        pm._embed_domain("montmyoboky:535", "https://cdn.montmyoboku.net/a/master.m3u8")
-        == "cdn.montmyoboku.net"
+        pm._embed_domain("provider:535", "https://cdn.example.net/a/master.m3u8")
+        == "cdn.example.net"
     )
 
 

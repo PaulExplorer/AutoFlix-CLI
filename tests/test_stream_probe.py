@@ -547,7 +547,7 @@ def test_menu_label_skips_a_host_that_repeats_the_name():
 def test_embed_host_label():
     assert sp.embed_host_label("https://sibnet.ru/embed-a.html") == "sibnet"
     assert sp.embed_host_label("https://uqload.vc/e/1") == "uqload"
-    assert sp.embed_host_label("montmyoboky:535") == ""
+    assert sp.embed_host_label("provider:535") == ""
 
 
 def test_fresh_source_is_not_stale():

@@ -15,7 +15,7 @@ from ..cli_utils import (
     print_success,
     print_warning,
 )
-from ..scraping import arkanime
+from ..scraping import voiranime
 from ..scraping.player import PLAYER_EXTRACTORS, test_all_scrapers_verbose
 
 
@@ -98,11 +98,10 @@ def handle_dev_playback_mode_test() -> None:
     print_info(f"Config: {player_config}")
     print_divider()
 
-    # Some extractors (montmyoboky) resolve streams through a provider API
-    # whose origin is only set once that provider has been opened.
-    arkanime.get_website_url()
+    # Some providers need their own Referer while resolving an embed.
+    voiranime.get_website_url()
 
-    headers = {"Referer": arkanime.website_origin}
+    headers = {"Referer": voiranime.website_origin + "/"}
     headers.update(_ask_headers())
 
     stream_url, subtitle_url = pm._resolve_stream(url, headers, False)
@@ -116,9 +115,9 @@ def handle_dev_playback_mode_test() -> None:
     try:
         domain = url.split("/")[2].lower()
     except IndexError:
-        # Shorthand embeds ("montmyoboky:9646") have no host: the stream
-        # lives on the provider, so its origin is the relevant one.
-        domain = urlparse(arkanime.website_origin).hostname or ""
+        # Shorthand embeds have no host: the stream lives on the provider,
+        # so its origin is the relevant one.
+        domain = urlparse(voiranime.website_origin).hostname or ""
 
     title = "AutoFlix Mode Test"
     subtitle_paths = (

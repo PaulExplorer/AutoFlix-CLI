@@ -27,7 +27,7 @@ import urllib.parse
 from urllib.parse import quote
 
 from . import proxy as _proxy
-from .scraping import anime_sama, arkanime, coflix, french_stream
+from .scraping import anime_sama, coflix, french_stream, voiranime
 from .scraping import franime as franime_scraper
 from .scraping.goldenanime import goldenanime
 from .scraping.goldenms import goldenms_extractor
@@ -58,8 +58,8 @@ __all__ = [
 # Normalized data model
 # ---------------------------------------------------------------------------
 # Every provider returns its own object types (CoflixSeries, SamaSeason,
-# ArkMovie...). The API converts them into the single model below so callers
-# never have to know the provider internals.
+# VoirSeries...). The API converts them into the single model below so
+# callers never have to know the provider internals.
 
 
 class Result:
@@ -179,7 +179,7 @@ PROVIDERS = {
     "coflix": "Movies and series (VF/VOSTFR)",
     "anime-sama": "Anime catalogue (VOSTFR, VF and more, seasons playable per language)",
     "french-stream": "French catalogue (movies and series)",
-    "arkanime": "Anime (Arkanime API)",
+    "voiranime": "Anime catalogue (VOSTFR/VF, players resolved per episode)",
     "franime": "Anime catalogue (VO/VF, players resolved per episode)",
 }
 
@@ -208,8 +208,8 @@ def _infer_provider(url: str):
         return "anime-sama"
     if "french-stream" in u:
         return "french-stream"
-    if "arkanime" in u:
-        return "arkanime"
+    if "voiranime" in u:
+        return "voiranime"
     if "franime" in u:
         return "franime"
     return None
@@ -221,8 +221,8 @@ def _ready(provider: str):
         coflix.get_website_url()
     elif provider == "anime-sama":
         anime_sama.get_website_url()
-    elif provider == "arkanime":
-        arkanime.get_website_url()
+    elif provider == "voiranime":
+        voiranime.get_website_url()
     elif provider == "franime":
         franime_scraper.get_website_url()
     # french-stream has its origin at import time
@@ -239,7 +239,7 @@ def search(query: str, provider: str = None) -> list[Result]:
     Args:
         query: Text to look up (title, keywords...).
         provider: Optional provider name (``"coflix"``, ``"anime-sama"``,
-            ``"french-stream"``, ``"arkanime"``, ``"franime"``). ``None`` searches them all
+            ``"french-stream"``, ``"voiranime"``, ``"franime"``). ``None`` searches them all
             and merges the results (each tagged with ``.provider``).
 
     Returns:
@@ -257,7 +257,7 @@ def search(query: str, provider: str = None) -> list[Result]:
                 "coflix": coflix,
                 "anime-sama": anime_sama,
                 "french-stream": french_stream,
-                "arkanime": arkanime,
+                "voiranime": voiranime,
                 "franime": franime_scraper,
             }[p]
             for r in module.search(query):
@@ -282,7 +282,7 @@ def get(provider=None, url: str = None):
     Args:
         provider: Provider name, optionally omitted when ``url`` is a full
             URL that speaks for itself (coflix, anime-sama, french-stream,
-            arkanime, franime) — ``af.get(url_string)`` alone is accepted too. Or a
+            voiranime, franime) — ``af.get(url_string)`` alone is accepted too. Or a
             :class:`Result` (then ``url`` is ignored), or an
             :class:`Episode`/``Season`` with a ``url`` but no players.
         url: Content URL on that provider.
@@ -407,16 +407,33 @@ def get(provider=None, url: str = None):
         seasons = [Season(sa.title, sa.url, None, name) for sa in s.seasons]
         return Content(name, "series", s.title, s.url, s.img, s.genres, seasons=seasons)
 
-    # arkanime
-    c = arkanime.get_content(url)
-    if isinstance(c, arkanime.ArkMovie):
-        players = [Player(p.name, p.url, name) for p in c.players]
-        return Content(name, "movie", c.title, c.id, c.img, c.genres, players=players)
-    seasons = [
-        Season(s.title, s.id, [Episode(e.title, None, [Player(p.name, p.url, name) for p in e.players], name) for e in s.episodes], name)
-        for s in c.seasons
-    ]
-    return Content(name, "series", c.title, c.id, c.img, c.genres, seasons=seasons)
+    if name == "voiranime":
+        if voiranime.is_episode_url(url):
+            episode = voiranime.get_episode(url)
+            players = [Player(p.name, p.url, name) for p in episode.players]
+            return Episode(episode.title, url, players, name)
+
+        soup, page_url = voiranime.get_page(url)
+        if voiranime.page_has_seasons(soup):
+            series = voiranime.parse_series(soup, page_url)
+            seasons = [Season(sa.title, sa.url, None, name) for sa in series.seasons]
+            return Content(
+                name, "series", series.title, series.url,
+                series.img, series.genres, seasons=seasons,
+            )
+
+        season = voiranime.parse_season(soup, page_url)
+        multi = len(season.langs) > 1
+        seasons = [
+            Season(
+                lang if multi else season.title,
+                page_url,
+                [Episode(e.title, e.url, None, name) for e in eps],
+                name,
+            )
+            for lang, eps in season.episodes.items() if eps
+        ]
+        return Content(name, "season", season.title, page_url, None, [], seasons=seasons)
 
 
 def _franime_episode(anime_id, season_index: int, lang: str, episode_index: int):
@@ -460,8 +477,7 @@ def extract(url, headers: dict = None, provider: str = None, return_subs: bool =
             when ``provider`` is None it is inferred from the URL when
             possible.
         provider: Provider name the URL came from (also inferred from a
-            :class:`Player` argument, or from a shorthand URL like
-            ``montmyoboky:1234`` which belongs to Arkanime).
+            :class:`Player` argument or from the URL itself).
         return_subs: Also return the extracted subtitle URL
             ``(stream_url, subtitle_url)``.
 
@@ -482,22 +498,16 @@ def _default_headers(url, provider, headers: dict = None) -> dict:
 
     name = _norm_provider(provider) if provider else None
 
-    # Shorthand embeds (e.g. "montmyoboky:9646") are Arkanime: the stream
-    # lives behind the provider API, whose origin must be initialized.
     if not name:
-        u = str(url).lower()
-        if u.startswith("montmyoboky"):
-            name = "arkanime"
-        else:
-            name = _infer_provider(u)
+        name = _infer_provider(str(url).lower())
 
     headers = dict(headers or {})
     if name == "coflix":
         coflix.get_website_url()
         headers.setdefault("Referer", coflix.website_origin)
-    elif name == "arkanime":
-        arkanime.get_website_url()
-        headers.setdefault("Referer", arkanime.website_origin)
+    elif name == "voiranime":
+        voiranime.get_website_url()
+        headers.setdefault("Referer", voiranime.website_origin + "/")
     return headers
 
 

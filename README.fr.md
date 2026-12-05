@@ -9,7 +9,7 @@
 - 🇫🇷 **Orientation française :** le contenu VF et VOSTFR reste la priorité.
 - 🌍 Multilingue : l'anglais est aussi disponible.
 - 🎬 **Grande bibliothèque :**
-  - **Français (VF & VOSTFR) :** des sources fiables comme **Coflix**, **French-Stream** et **Anime-Sama**.
+  - **Français (VF & VOSTFR) :** des sources fiables comme **Coflix**, **French-Stream**, **Anime-Sama**, **VoirAnime** et **FRAnime**.
   - **Anglais & international :** une grande variété de sources (VidSrc, etc.) donnant accès à presque n'importe quel film ou série.
 - 🚫 **Pas de pub, pas de trackers.**
 - ⚡ **Léger et rapide.**
