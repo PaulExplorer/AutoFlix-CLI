@@ -83,10 +83,10 @@ uv run autoflix
 Ce projet s'appuie sur la logique et l'inspiration de plusieurs projets open source :
 
 - [CineStream (CSX)](https://github.com/SaurabhKaperwan/CSX) par [SaurabhKaperwan](https://github.com/SaurabhKaperwan), une inspiration majeure pour l'architecture multi-fournisseurs et l'extraction des streams anglais.
-- [Anime-Sama-Downloader](https://github.com/SertraFurr/Anime-Sama-Downloader) par [SertraFurr](https://github.com/SertraFurr), une implémentation de l'extraction des streams `embed4me`.
+- [FrenchAnime-Downloader](https://github.com/SertraFurr/FrenchAnime-Downloader) par [SertraFurr](https://github.com/SertraFurr), une implémentation de l'extraction des streams `embed4me`.
 - [cloudstream-extensions-phisher](https://github.com/phisher98/cloudstream-extensions-phisher) par [phisher98](https://github.com/phisher98), une implémentation de l'extraction des streams `Veev`.
 - [Anivexa-API](https://github.com/walterwhite-69/Anivexa-API) par [walterwhite-69](https://github.com/walterwhite-69) : API REST utilisée pour l'extraction des streams et sous-titres des animes en VO (anizone, anikoto, et plus).
-
+- [POC-AnimeScrapping](https://github.com/Cleboost/POC-AnimeScrapping) par [Cleboost](https://github.com/Cleboost) - l'idée pour l'implémentation de l'api FRAnime
 ## 📜 Licence
 
 Ce projet est sous licence GPL-3.
