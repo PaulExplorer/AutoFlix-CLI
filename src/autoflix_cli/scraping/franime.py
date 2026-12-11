@@ -89,13 +89,14 @@ _CATALOGUE_TTL = 60 * 60  # 1 hour
 
 
 def _display_title(data: dict) -> str:
-    """FRAnime displays the English title, falling back to the original."""
+    """FRAnime displays the main title, falling back to others."""
     titles = data.get("titles") or {}
     return (
-        data.get("title")
+        data.get("titleO")
+        or data.get("title")
         or titles.get("en")
         or titles.get("en_jp")
-        or data.get("titleO")
+        or titles.get("abrv_0")
         or "Unknown"
     )
 
@@ -158,8 +159,15 @@ def search(query: str) -> list[SearchResult]:
             )
 
     # Make animes whose main title contains the query appear first
-    results.sort(key=lambda r: query not in _normalize(r.title))
-
+    # + Les titres qui commencent par la requête s'affichent en premier.
+   
+    results.sort(
+       key=lambda r: (
+           not _normalize(r.title).startswith(query),
+           query not in _normalize(r.title),
+       )
+    )
+    
     return results
 
 
