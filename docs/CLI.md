@@ -55,7 +55,7 @@ Or provide a direct URL (any movie/series/season/episode page):
 
 ```bash
 autoflix --url "https://coflix.ac/serie/mercredi/" --provider coflix
-autoflix --url "https://anime-sama.to/catalogue/bofuri/saison1/vostfr" \
+autoflix --url "https://anime-sama.tv/catalogue/bofuri/saison1/vostfr" \
          --provider anime-sama
 ```
 
