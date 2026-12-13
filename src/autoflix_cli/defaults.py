@@ -154,7 +154,7 @@ DEFAULT_KAKAFLIX_PLAYERS = {
 
 DEFAULT_SOURCE_PORTAL = {
     "french-stream": "https://french-stream.one",
-    "anime-sama": "https://anime-sama.pw",
+    "anime-sama": "https://anime-sama.tv",
     "voiranime": "https://voiranime.rip",
     "coflix": "https://coflix.domains",
     "aniwatch": "https://anivexa.otakunaija.name.ng",

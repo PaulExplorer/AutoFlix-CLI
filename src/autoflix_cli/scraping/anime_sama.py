@@ -1,11 +1,13 @@
+import re
 import time
 from random import randint
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
 from curl_cffi import requests as cffi_requests
 
 from ..proxy import DNS_OPTIONS
+from .config import portals, wait_portals
 from .objects import (
     Episode,
     Player,
@@ -30,33 +32,93 @@ scraper = cffi_requests.Session(impersonate="chrome", curl_options=DNS_OPTIONS, 
 info_class = "info-value"
 
 
-from .config import portals, wait_portals
+# The official domain changes regularly. The portal page links to the
+# current one, and a retired domain redirects to a JavaScript transfer page
+# ("Anime-Sama déménage sur anime-sama.tv") instead of issuing an HTTP 301.
+_TRANSFER_TARGET_RE = re.compile(
+    r"(?:transfert|déménage)[^.]*?(?:vers|sur)\s+([a-z0-9.-]+\.[a-z]{2,})",
+    re.IGNORECASE,
+)
+_JS_REDIRECT_RE = re.compile(
+    r"""location\.(?:replace|assign)\(\s*['"](https?://[^'"]+)""", re.IGNORECASE
+)
+
+
+def _origin_of(url: str) -> str:
+    """Return ``scheme://host`` for a URL, without its path."""
+    parts = urlsplit(url)
+    if parts.scheme and parts.netloc:
+        return f"{parts.scheme}://{parts.netloc}"
+    return url.rstrip("/")
+
+
+def _same_host(first: str, second: str) -> bool:
+    return urlsplit(first).hostname == urlsplit(second).hostname
+
+
+def _transfer_target(response) -> str | None:
+    """Return the domain a retired portal redirects to, if this is a move page."""
+    page_url = response.url or ""
+    soup = BeautifulSoup(response.text, "html5lib")
+    title = soup.title.get_text(" ", strip=True) if soup.title else ""
+    looks_like_transfer = (
+        "transfert" in urlsplit(page_url).path.lower()
+        or re.search(r"transfert|déménage", title, re.IGNORECASE) is not None
+    )
+    if not looks_like_transfer:
+        return None
+
+    match = _TRANSFER_TARGET_RE.search(title)
+    if match:
+        return "https://" + match.group(1)
+
+    match = _JS_REDIRECT_RE.search(response.text)
+    if match:
+        return match.group(1)
+    return None
+
+
+def _resolve_portal(url: str, depth: int = 0) -> str:
+    """Follow the status portal and domain-transfer pages to the real site."""
+    response = scraper.get(url)
+    response.raise_for_status()
+    final_url = response.url or url
+    if depth >= 4:
+        return final_url
+
+    soup = BeautifulSoup(response.text, "html5lib")
+    recommended = soup.find("a", {"class": "btn-primary"})
+    if recommended:
+        href = (recommended.get("href") or "").strip()
+        # The status portal is hosted on another domain than the site it
+        # advertises; an internal button on the real site must be ignored.
+        if href:
+            target = urljoin(final_url, href)
+            if not _same_host(target, final_url):
+                return _resolve_portal(target, depth + 1)
+
+    transfer = _transfer_target(response)
+    if transfer and not _same_host(transfer, final_url):
+        return _resolve_portal(transfer, depth + 1)
+
+    return final_url
 
 
 def get_website_url(portal=None):
     global website_origin
 
     if website_origin:
-        return
+        return website_origin
 
     if portal is None:
         wait_portals()
         portal = portals["anime-sama"]
 
-    if portal.startswith("http"):
-        response = scraper.get(portal)
-    else:
-        response = scraper.get("https://" + portal)
-    response.raise_for_status()
+    if not portal.startswith("http"):
+        portal = "https://" + portal
 
-    soup = BeautifulSoup(response.text, "html5lib")
-
-    recommanded_url = soup.find("a", {"class": "btn-primary"}).attrs["href"]
-
-    response = scraper.head(recommanded_url)
-    response.raise_for_status()
-
-    website_origin = response.url
+    website_origin = _origin_of(_resolve_portal(portal))
+    return website_origin
 
 
 def search(query: str) -> list[SearchResult]:
@@ -390,7 +452,7 @@ def get_series(url: str) -> SamaSeries:
                     season_title = parts[0]
                     # The original logic assumes a specific JS structure
                     url_part = season.split('", "')[1].split('"')[0]
-                    season_url = url + "/" + url_part
+                    season_url = url.rstrip("/") + "/" + url_part
                     seasons.append(SeasonAccess(season_title, season_url))
 
                 if season.endswith("/*"):
@@ -401,10 +463,10 @@ def get_series(url: str) -> SamaSeries:
 
 if __name__ == "__main__":
     # print(search("one piece"))
-    # print(get_series("https://anime-sama.fr/catalogue/bofuri/"))
-    # print(get_season("https://anime-sama.fr/catalogue/hunter-x-hunter/saison1/vostfr/"))
+    # print(get_series("https://anime-sama.tv/catalogue/bofuri/"))
+    # print(get_season("https://anime-sama.tv/catalogue/hunter-x-hunter/saison1/vostfr/"))
     print(
         get_season(
-            "https://anime-sama.fr/catalogue/le-chateau-dans-le-ciel/film/vostfr"
+            "https://anime-sama.tv/catalogue/le-chateau-dans-le-ciel/film/vostfr"
         )
     )
