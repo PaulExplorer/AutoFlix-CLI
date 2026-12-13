@@ -31,6 +31,7 @@ from .scraping import anime_sama, coflix, french_stream, voiranime
 from .scraping import franime as franime_scraper
 from .scraping.goldenanime import goldenanime
 from .scraping.goldenms import goldenms_extractor
+from .scraping.movix import movix
 from .scraping.player import get_hls_link as _get_hls_link
 from .scraping.player import is_supported as _is_supported
 
@@ -573,10 +574,34 @@ def media(tmdb_id: int = None, season: int = None, episode: int = None, title: s
 
     Returns:
         Same shape as :func:`anime`: list of stream-entry dicts.
+
+    GoldenMS and Movix are queried in turn; a failing source only removes its
+    own entries, so the other one still answers.
     """
-    return goldenms_extractor.extract(
-        title=title, tmdb_id=tmdb_id, imdb_id=imdb_id, year=year, season=season, episode=episode
+    entries = list(
+        goldenms_extractor.extract(
+            title=title,
+            tmdb_id=tmdb_id,
+            imdb_id=imdb_id,
+            year=year,
+            season=season,
+            episode=episode,
+        )
+        or []
     )
+    try:
+        entries.extend(
+            movix.streams(
+                tmdb_id,
+                is_movie=season is None and episode is None,
+                season=season,
+                episode=episode,
+                imdb_id=imdb_id,
+            )
+        )
+    except Exception:  # noqa: BLE001 - Movix is an optional extra catalog
+        pass
+    return entries
 
 
 # ---------------------------------------------------------------------------

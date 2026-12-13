@@ -199,6 +199,9 @@ af.media(tmdb_id=678, season=1, episode=2)  # series episode
 Both functions return entries shaped like: `{"source", "quality", "url",
 "type", "headers", "subtitles", "language"}`.
 
+`af.media()` merges its two TMDB-keyed catalogs (GoldenMS and Movix); a
+catalog that fails only removes its own entries.
+
 - `type="M3U8"` / `"MP4"` — direct stream: playable as is (or proxied).
 - `type="Player"` — embed page: pass the `url` to `af.extract()`.
 

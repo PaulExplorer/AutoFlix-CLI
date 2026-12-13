@@ -12,6 +12,7 @@ from .handlers import (
     french_stream,
     goldenanime,
     goldenms,
+    movix,
     voiranime,
 )
 from .tracker import tracker
@@ -30,6 +31,8 @@ def handle_resume(data):
         goldenanime.resume_goldenanime(data)
     elif provider == "GoldenMS":
         goldenms.resume_goldenms(data)
+    elif provider == "Movix":
+        movix.resume_movix(data)
     elif provider == "VoirAnime":
         voiranime.resume_voiranime(data)
     elif provider == "FRAnime":
@@ -62,6 +65,10 @@ def format_history_entry(entry: dict) -> str:
     if provider == "GoldenAnime":
         return f"{series} - {episode}"
     if provider == "GoldenMS":
+        if is_movie:
+            return f"{series} (Movie)"
+        return f"{series} - {season} - {episode}"
+    if provider == "Movix":
         if is_movie:
             return f"{series} (Movie)"
         return f"{series} - {season} - {episode}"
