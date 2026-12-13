@@ -20,7 +20,9 @@ def test_year_from_title():
 def test_normalize_title_ignores_accents_and_punctuation():
     assert metadata.normalize_title("Le Voyage de Chihiro") == "le voyage de chihiro"
     assert metadata.normalize_title("Amélie (2001)") == "amelie"
-    assert metadata.normalize_title("Spider-Man: No Way Home") == "spider man no way home"
+    assert (
+        metadata.normalize_title("Spider-Man: No Way Home") == "spider man no way home"
+    )
 
 
 def test_score_candidate_prefers_exact_title_and_year():
@@ -46,7 +48,11 @@ def test_search_titles_ranks_and_attaches_imdb_ids(monkeypatch):
         if path == "search/movie":
             return {
                 "results": [
-                    {"id": 1, "title": "Memories of Murder", "release_date": "2003-01-01"},
+                    {
+                        "id": 1,
+                        "title": "Memories of Murder",
+                        "release_date": "2003-01-01",
+                    },
                     {"id": 2, "title": "Memories", "release_date": "1995-12-23"},
                 ]
             }
@@ -70,7 +76,12 @@ def test_resolve_imdb_returns_the_best_match(monkeypatch):
         metadata,
         "search_titles",
         lambda *a, **k: [
-            {"imdb_id": "tt0113799", "title": "Memories", "year": 1995, "is_movie": True}
+            {
+                "imdb_id": "tt0113799",
+                "title": "Memories",
+                "year": 1995,
+                "is_movie": True,
+            }
         ],
     )
     assert metadata.resolve_imdb("Memories") == ("tt0113799", True)
@@ -98,8 +109,28 @@ def test_find_tmdb_id_returns_none_on_failure(monkeypatch):
         raise RuntimeError("down")
 
     monkeypatch.setattr(metadata, "_tmdb_get", boom)
+    monkeypatch.setattr(metadata, "cinemeta_tmdb_id", lambda *a, **k: None)
     assert metadata.find_tmdb_id("tt0113799") is None
     assert metadata.find_tmdb_id("") is None
+
+
+def test_find_tmdb_id_falls_back_to_cinemeta(monkeypatch):
+    monkeypatch.setattr(
+        metadata, "_tmdb_get", lambda path, params=None: {"movie_results": []}
+    )
+    monkeypatch.setattr(metadata, "cinemeta_tmdb_id", lambda imdb, is_movie=None: 42)
+
+    assert metadata.find_tmdb_id("tt0113799", is_movie=True) == 42
+
+
+def test_cinemeta_tmdb_id_reads_moviedb_id(monkeypatch):
+    class Response:
+        def json(self):
+            return {"meta": {"moviedb_id": 77}}
+
+    monkeypatch.setattr(metadata.requests, "get", lambda *a, **k: Response())
+
+    assert metadata.cinemeta_tmdb_id("tt0113799", is_movie=True) == 77
 
 
 def test_tmdb_seasons_ignores_specials(monkeypatch):

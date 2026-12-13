@@ -22,6 +22,7 @@ from .handlers import (
     global_search,
     goldenanime,
     goldenms,
+    movix,
     voiranime,
 )
 from .handlers.devtest import (
@@ -251,6 +252,12 @@ def _run():
         goldenms.handle_goldenms,
         supported_languages=None,
         key="goldenms",
+    )
+    registry.register(
+        "🎥 Movix (Movies & Series)",
+        movix.handle_movix,
+        supported_languages=None,
+        key="movix",
     )
     registry.register(
         "🎬 Coflix (Series and movies)",

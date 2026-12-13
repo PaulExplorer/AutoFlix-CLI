@@ -214,18 +214,22 @@ def resolve_imdb(
 
 
 def find_tmdb_id(imdb_id: str, is_movie: bool | None = None) -> int | None:
-    """Resolve a TMDB id from an IMDB id through the ``find`` endpoint."""
+    """Resolve a TMDB id from an IMDB id.
+
+    The keyless TMDB proxy is tried first (it knows the exact media type),
+    then Cinemeta, which mirrors the ``moviedb_id`` of every title and stays
+    reachable when the proxy is down or does not know the id.
+    """
     if not imdb_id:
         return None
     try:
-        payload = _tmdb_get(
-            f"find/{imdb_id}", {"external_source": "imdb_id"}
-        )
-    except Exception as exc:  # noqa: BLE001 - callers fall back on Cinemeta
+        payload = _tmdb_get(f"find/{imdb_id}", {"external_source": "imdb_id"})
+    except Exception as exc:  # noqa: BLE001 - Cinemeta is the fallback
         log.debug("TMDB find failed for %s: %s", imdb_id, exc)
-        return None
+        return cinemeta_tmdb_id(imdb_id, is_movie)
+
     if not isinstance(payload, dict):
-        return None
+        return cinemeta_tmdb_id(imdb_id, is_movie)
 
     buckets = ["movie_results", "tv_results"]
     if is_movie is True:
@@ -240,7 +244,47 @@ def find_tmdb_id(imdb_id: str, is_movie: bool | None = None) -> int | None:
             tmdb_id = result.get("id") if isinstance(result, dict) else None
             if tmdb_id:
                 return tmdb_id
-    return None
+    return cinemeta_tmdb_id(imdb_id, is_movie)
+
+
+CINEMETA_META = "https://v3-cinemeta.strem.io/meta/{kind}/{imdb_id}.json"
+
+
+def cinemeta_meta(imdb_id: str, is_movie: bool | None = None) -> dict:
+    """Cinemeta ``meta`` payload for an IMDB id (``{}`` when unavailable)."""
+    if not imdb_id:
+        return {}
+    if is_movie is True:
+        kinds = ["movie"]
+    elif is_movie is False:
+        kinds = ["series"]
+    else:
+        kinds = ["movie", "series"]
+
+    for kind in kinds:
+        try:
+            payload = requests.get(
+                CINEMETA_META.format(kind=kind, imdb_id=imdb_id),
+                timeout=8,
+                impersonate="chrome",
+                allow_redirects="safe",
+            ).json()
+        except Exception as exc:  # noqa: BLE001 - best effort
+            log.debug("Cinemeta meta failed for %s: %s", imdb_id, exc)
+            continue
+        meta = payload.get("meta") if isinstance(payload, dict) else None
+        if isinstance(meta, dict) and meta:
+            return meta
+    return {}
+
+
+def cinemeta_tmdb_id(imdb_id: str, is_movie: bool | None = None) -> int | None:
+    """TMDB id carried by Cinemeta for an IMDB id, when the proxy is down."""
+    value = cinemeta_meta(imdb_id, is_movie).get("moviedb_id")
+    try:
+        return int(value) if value else None
+    except (TypeError, ValueError):
+        return None
 
 
 def tmdb_seasons(tmdb_id: int) -> list[int]:
@@ -266,9 +310,7 @@ def tmdb_season_episodes(tmdb_id: int, season: int) -> list[dict]:
     if not tmdb_id or season is None:
         return []
     try:
-        payload = _tmdb_get(
-            f"tv/{tmdb_id}/season/{int(season)}", {"language": "fr-FR"}
-        )
+        payload = _tmdb_get(f"tv/{tmdb_id}/season/{int(season)}", {"language": "fr-FR"})
     except Exception as exc:  # noqa: BLE001
         log.debug("TMDB season %s of %s failed: %s", season, tmdb_id, exc)
         return []
@@ -309,9 +351,19 @@ def cinemeta_candidates(
     """Cinemeta fallback, ranked like the TMDB candidates."""
     endpoints = []
     if is_movie is not False:
-        endpoints.append(("movie", "https://v3-cinemeta.strem.io/catalog/movie/top/search={query}.json"))
+        endpoints.append(
+            (
+                "movie",
+                "https://v3-cinemeta.strem.io/catalog/movie/top/search={query}.json",
+            )
+        )
     if is_movie is not True:
-        endpoints.append(("series", "https://v3-cinemeta.strem.io/catalog/series/top/search={query}.json"))
+        endpoints.append(
+            (
+                "series",
+                "https://v3-cinemeta.strem.io/catalog/series/top/search={query}.json",
+            )
+        )
 
     metas: list[dict] = []
     for kind, endpoint in endpoints:

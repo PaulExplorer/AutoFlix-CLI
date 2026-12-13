@@ -24,9 +24,10 @@ from ..scraping import anime_sama as anime_sama_scraper
 from ..scraping import coflix as coflix_scraper
 from ..scraping import franime as franime_scraper
 from ..scraping import french_stream as french_stream_scraper
+from ..scraping import movix as movix_scraper
 from ..scraping import voiranime as voiranime_scraper
 from ..tracker import tracker
-from . import anime_sama, coflix, franime, french_stream, voiranime
+from . import anime_sama, coflix, franime, french_stream, movix, voiranime
 
 # provider key -> search/open entry points
 _SOURCES = {
@@ -59,6 +60,12 @@ _SOURCES = {
         "website": french_stream_scraper.get_website_url,
         "search": french_stream_scraper.search,
         "open": french_stream.open_result,
+    },
+    "movix": {
+        "label": "Movix",
+        "website": movix_scraper.get_website_url,
+        "search": movix_scraper.search,
+        "open": movix.open_result,
     },
 }
 
