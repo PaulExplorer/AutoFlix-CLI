@@ -369,3 +369,254 @@ def test_season_map_falls_back_to_cinemeta(monkeypatch):
     season_map = movix_handler._season_map(603, "tt1")
 
     assert season_map == {1: [(1, "Ep 1"), (2, "Ep 2")]}
+
+
+def _stream(url, rtype="Player", quality="HD", language="VF"):
+    return {
+        "source": "Movix · Test",
+        "url": url,
+        "type": rtype,
+        "quality": quality,
+        "language": language,
+        "headers": {},
+    }
+
+
+def test_probe_entry_checks_direct_links_as_is(monkeypatch):
+    calls = {}
+
+    def fake_probe(url, headers, direct=False):
+        calls.update(url=url, direct=direct)
+        return {
+            "ok": True,
+            "kind": "hls",
+            "heights": [1080],
+            "bandwidths": [5],
+            "size": 0,
+        }
+
+    monkeypatch.setattr(movix_handler.stream_probe, "probe_stream", fake_probe)
+
+    verdict = movix_handler._probe_entry(
+        _stream("https://cdn.example/master.m3u8", "M3U8")
+    )
+
+    assert calls["direct"] is True
+    assert verdict["ok"] is True
+    assert verdict["heights"] == [1080]
+    assert verdict["resolved"] is None
+
+
+def test_probe_entry_resolves_embeds_once(monkeypatch):
+    from types import SimpleNamespace
+
+    resolved = SimpleNamespace(
+        ok=True,
+        heights=[720],
+        bandwidths=[2],
+        error=None,
+        elapsed=1.2,
+        kind="hls",
+        stream_url="https://cdn.example/e.m3u8",
+        headers={},
+    )
+    calls = {}
+
+    def fake_resolve(name, url, headers):
+        calls.update(name=name, url=url)
+        return resolved
+
+    monkeypatch.setattr(movix_handler.stream_probe, "resolve_source", fake_resolve)
+
+    verdict = movix_handler._probe_entry(_stream("https://fsvid.lol/e/a"))
+
+    assert calls == {"name": "Movix · Test", "url": "https://fsvid.lol/e/a"}
+    assert verdict["ok"] is True
+    assert verdict["resolved"] is resolved
+
+
+def test_link_checker_attaches_verdicts(monkeypatch):
+    entries = [_stream(f"https://e.example/{index}") for index in range(3)]
+    monkeypatch.setattr(
+        movix_handler,
+        "_probe_entry",
+        lambda entry: {
+            "ok": True,
+            "heights": [],
+            "bandwidths": [],
+            "error": None,
+            "elapsed": 0.0,
+            "resolved": None,
+        },
+    )
+
+    checker = movix_handler._LinkChecker(entries).start()
+
+    assert checker.wait(2)
+    assert checker.is_done()
+    assert all(entry["probe"]["ok"] for entry in entries)
+
+
+def test_link_checker_keeps_a_failing_probe_dead(monkeypatch):
+    entry = _stream("https://e.example/1")
+
+    def boom(target):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(movix_handler, "_probe_entry", boom)
+
+    checker = movix_handler._LinkChecker([entry]).start()
+
+    assert checker.wait(2)
+    assert entry["probe"]["ok"] is False
+    assert "down" in entry["probe"]["error"]
+
+
+def test_checked_ranked_puts_best_quality_first():
+    entries = [
+        {**_stream("u720"), "probe": {"ok": True, "heights": [720], "bandwidths": []}},
+        {
+            **_stream("u1080"),
+            "probe": {"ok": True, "heights": [1080], "bandwidths": []},
+        },
+        {**_stream("dead"), "probe": {"ok": False, "heights": [], "error": "HTTP 403"}},
+    ]
+
+    assert [entry["url"] for entry in movix_handler._checked_ranked(entries)] == [
+        "u1080",
+        "u720",
+    ]
+
+
+def test_probe_marker_shows_the_verdict():
+    assert movix_handler._probe_marker({}) == ""
+    assert movix_handler._probe_marker({"probe": {"ok": True}}) == " ✓"
+    assert (
+        movix_handler._probe_marker({"probe": {"ok": False, "error": "HTTP 403"}})
+        == " ✗ 403"
+    )
+    assert (
+        movix_handler._probe_marker(
+            {"probe": {"ok": False, "error": "Timeout: timed out"}}
+        )
+        == " ✗ timeout"
+    )
+
+
+def test_select_stream_lists_auto_first_and_maps_entries(monkeypatch):
+    entries = [_stream("https://e.example/1"), _stream("https://e.example/2")]
+    captured = {}
+
+    def fake_select(options, prompt, refresher=None, **kwargs):
+        captured["options"] = options
+        return 2  # second stream, after the Auto row
+
+    monkeypatch.setattr(movix_handler, "select_from_list", fake_select)
+
+    selection = movix_handler._select_stream(entries, checker=None, live_menu=False)
+
+    assert captured["options"][0] == movix_handler.AUTO_OPTION
+    assert captured["options"][-1] == "← Back"
+    assert selection is entries[1]
+
+
+def test_select_stream_returns_none_on_back(monkeypatch):
+    entries = [_stream("https://e.example/1")]
+
+    def fake_select(options, prompt, refresher=None, **kwargs):
+        assert options[0] != movix_handler.AUTO_OPTION
+        return len(options) - 1
+
+    monkeypatch.setattr(movix_handler, "select_from_list", fake_select)
+
+    assert movix_handler._select_stream(entries, None, False) is None
+
+
+def test_play_entry_reuses_the_resolved_embed(monkeypatch):
+    from types import SimpleNamespace
+
+    resolved = SimpleNamespace(headers={"Referer": "https://embed/"})
+    calls = {}
+    monkeypatch.setattr(
+        movix_handler,
+        "play_video",
+        lambda url, **kwargs: calls.update(url=url, **kwargs) or True,
+    )
+
+    selection = {**_stream("https://embed/e/1"), "probe": {"resolved": resolved}}
+
+    assert movix_handler._play_entry(selection, None, "Title")
+    assert calls["url"] == "https://embed/e/1"
+    assert calls["resolved"] is resolved
+    assert calls["headers"] == {"Referer": "https://embed/"}
+
+
+def test_play_entry_plays_a_direct_link(monkeypatch):
+    calls = {}
+    monkeypatch.setattr(
+        movix_handler,
+        "play_video",
+        lambda url, **kwargs: calls.update(url=url, **kwargs) or True,
+    )
+
+    assert movix_handler._play_entry(
+        _stream("https://cdn/x.m3u8", "M3U8"), None, "Title"
+    )
+    assert calls["is_direct"] is True
+    assert calls["is_mp4"] is False
+    assert "resolved" not in calls
+
+
+def test_play_auto_source_launches_the_best_without_menu(monkeypatch):
+    entry = {
+        **_stream("https://cdn/x.m3u8", "M3U8"),
+        "probe": {"ok": True, "heights": [1080], "bandwidths": []},
+    }
+    fallback = {
+        **_stream("https://cdn/y.m3u8", "M3U8"),
+        "probe": {"ok": True, "heights": [720], "bandwidths": []},
+    }
+
+    class _FakeChecker:
+        total = 2
+
+        def __init__(self, entries):
+            pass
+
+        def start(self):
+            return self
+
+        def stop(self):
+            pass
+
+        def wait(self, timeout=None):
+            return True
+
+        def is_done(self):
+            return True
+
+        def pending(self):
+            return 0
+
+    monkeypatch.setattr(movix_handler, "_LinkChecker", _FakeChecker)
+    monkeypatch.setattr(
+        movix_handler.movix, "streams", lambda *a, **k: [fallback, entry]
+    )
+    monkeypatch.setattr(movix_handler.tracker, "get_auto_source", lambda: True)
+    monkeypatch.setattr(movix_handler, "_pick_subtitles", lambda *a, **k: None)
+    monkeypatch.setattr(movix_handler.tracker, "save_progress", lambda **k: None)
+    played = {}
+
+    def fake_play(selection, tracks, title):
+        played["url"] = selection["url"]
+        return True
+
+    monkeypatch.setattr(movix_handler, "_play_entry", fake_play)
+
+    def no_menu(*args, **kwargs):
+        raise AssertionError("the stream menu must not be shown")
+
+    monkeypatch.setattr(movix_handler, "_select_stream", no_menu)
+
+    assert movix_handler._play("Matrix", 603, None, True)
+    assert played["url"] == "https://cdn/x.m3u8"

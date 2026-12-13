@@ -7,7 +7,13 @@ extractors, exactly like GoldenMS, so a Movix catalog that exposes an embed we
 already support needs no new code.
 """
 
+import threading
+import time
+
+from rich.progress import Progress, SpinnerColumn, TextColumn
+
 from ..cli_utils import (
+    console,
     get_user_input,
     pause,
     print_header,
@@ -15,17 +21,29 @@ from ..cli_utils import (
     print_success,
     print_warning,
     select_from_list,
+    supports_live_refresh,
 )
 from ..languages import get_language_label
 from ..player_manager import play_video
-from ..scraping import metadata
+from ..scraping import metadata, stream_probe
 from ..scraping import player as player_scraper
 from ..scraping.movix import movix
 from ..scraping.subtitles import subtitle_extractor
 from ..tracker import tracker
+from .playback import AUTO_OPTION
 from .subtitle_prompt import describe_subtitle
 
 DIRECT_TYPES = ("M3U8", "MPD", "MP4", "HLS")
+
+# Background checks are best effort: a movix catalog can list a dozen embeds
+# and Auto mode should not keep the user waiting on the slowest dead one.
+CHECK_WORKERS = 6
+CHECK_SLOT_WAIT = 30
+AUTO_TIMEOUT = 45.0
+
+# Returned by the stream menu when Auto found nothing and the list must be
+# shown again (as opposed to "back", which leaves the provider).
+_RETRY = object()
 
 
 def _is_playable(entry) -> bool:
@@ -37,6 +55,280 @@ def _is_playable(entry) -> bool:
 
 def _is_direct(entry) -> bool:
     return (entry.get("type") or "").upper() in DIRECT_TYPES
+
+
+def _probe_entry(entry: dict) -> dict:
+    """Check one stream with the headers playback will use.
+
+    Direct playlists are read as-is; an embed is resolved by the same
+    extractor playback would pick, so a link Movix lists twice is only
+    extracted once.
+
+    Returns a verdict dict (``ok``, ``heights``, ``error``...) mirroring
+    ``stream_probe``; ``resolved`` keeps the ``ResolvedSource`` of an embed so
+    playback can reuse it instead of extracting the link a second time.
+    """
+    started = time.monotonic()
+    headers = dict(entry.get("headers") or {})
+    if _is_direct(entry):
+        probe = stream_probe.probe_stream(entry["url"], headers, direct=True)
+        return {
+            "ok": bool(probe.get("ok")),
+            "heights": list(probe.get("heights") or []),
+            "bandwidths": list(probe.get("bandwidths") or []),
+            "kind": probe.get("kind"),
+            "error": probe.get("error"),
+            "elapsed": time.monotonic() - started,
+            "resolved": None,
+        }
+
+    source = stream_probe.resolve_source(
+        entry.get("source") or "Movix", entry["url"], headers
+    )
+    return {
+        "ok": source.ok,
+        "heights": list(source.heights or []),
+        "bandwidths": list(source.bandwidths or []),
+        "kind": source.kind,
+        "error": source.error,
+        "elapsed": source.elapsed,
+        # A failed check is not trusted at playback time: the embed is
+        # extracted again, which is exactly what "trying anyway" means.
+        "resolved": source if source.ok else None,
+    }
+
+
+class _LinkChecker:
+    """Check every stream in the background and attach the verdict.
+
+    The verdict lands in ``entry["probe"]``, which is the dict the menu reads,
+    so a frame rendered before a check finishes simply shows no marker yet.
+    Threads are daemons and never print: an abandoned check must not delay the
+    interpreter exit or corrupt the menu.
+    """
+
+    def __init__(self, entries):
+        self._entries = list(entries)
+        self._slots = threading.Semaphore(CHECK_WORKERS)
+        self._lock = threading.Lock()
+        self._pending = len(self._entries)
+        self._stop = threading.Event()
+        self._done = threading.Event()
+        self.total = len(self._entries)
+        if not self._entries:
+            self._done.set()
+
+    def start(self):
+        for entry in self._entries:
+            threading.Thread(target=self._check, args=(entry,), daemon=True).start()
+        return self
+
+    def stop(self):
+        self._stop.set()
+
+    def wait(self, timeout=None):
+        return self._done.wait(timeout)
+
+    def is_done(self):
+        return self._done.is_set()
+
+    def pending(self):
+        with self._lock:
+            return self._pending
+
+    def _finish(self):
+        with self._lock:
+            self._pending -= 1
+            if self._pending <= 0:
+                self._done.set()
+
+    def _check(self, entry):
+        if not self._slots.acquire(timeout=CHECK_SLOT_WAIT):
+            self._finish()
+            return
+        try:
+            if self._stop.is_set():
+                return
+            try:
+                entry["probe"] = _probe_entry(entry)
+            except Exception as exc:  # noqa: BLE001 - one dead link is expected
+                entry["probe"] = {
+                    "ok": False,
+                    "heights": [],
+                    "bandwidths": [],
+                    "error": f"{type(exc).__name__}: {exc}",
+                    "elapsed": 0.0,
+                    "resolved": None,
+                }
+        finally:
+            self._slots.release()
+            self._finish()
+
+
+def _probe_reason(error) -> str:
+    """Condense a probe error into a few characters for the menu."""
+    text = str(error or "unreachable").strip()
+    lowered = text.lower()
+    if text.startswith("HTTP "):
+        text = text[5:]
+    elif "timed out" in lowered or "timeout" in lowered:
+        text = "timeout"
+    elif text == "not a playlist":
+        text = "no playlist"
+    return text[:16]
+
+
+def _probe_marker(entry) -> str:
+    """Verdict suffix shown after a stream (" ✓", " ✗ 403").
+
+    Rows are never reordered or hidden: the menu tells the user what the
+    background check saw, and picking a flagged link still tries it.
+    """
+    probe = entry.get("probe")
+    if not probe:
+        return ""
+    if probe.get("ok"):
+        return " ✓"
+    return f" ✗ {_probe_reason(probe.get('error'))}"
+
+
+def _checked_label(entry) -> str:
+    """One line for the Auto picker: source, measured quality and cost."""
+    probe = entry.get("probe") or {}
+    height = max(probe.get("heights") or [0])
+    quality = f"{height}p" if height else entry.get("quality") or "Auto"
+    return (
+        f"{entry['source']} · {quality} · {entry.get('language') or '?'} "
+        f"· {probe.get('elapsed') or 0:.1f}s"
+    )
+
+
+def _checked_ranked(entries) -> list:
+    """Working entries, best measured quality first."""
+    working = [entry for entry in entries if (entry.get("probe") or {}).get("ok")]
+    working.sort(
+        key=lambda entry: (
+            -max(entry["probe"].get("heights") or [0]),
+            -max(entry["probe"].get("bandwidths") or [0]),
+            entry["probe"].get("elapsed") or 0.0,
+        )
+    )
+    return working
+
+
+def _wait_for_checks(checker) -> bool:
+    """Wait for the background checks, reporting progress as they land."""
+    if checker.is_done():
+        return True
+    deadline = time.monotonic() + AUTO_TIMEOUT
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        console=console,
+    ) as progress:
+        task = progress.add_task(description="Testing sources...", total=None)
+        while not checker.wait(0.15):
+            checked = checker.total - checker.pending()
+            progress.update(
+                task, description=f"Testing sources... ({checked}/{checker.total})"
+            )
+            if time.monotonic() >= deadline:
+                return False
+    return True
+
+
+def _select_checked(entries, checker):
+    """Probe every stream, then let the user pick among the working ones."""
+    complete = _wait_for_checks(checker)
+    working = _checked_ranked(entries)
+    dead = [entry for entry in entries if (entry.get("probe") or {}).get("ok") is False]
+
+    if not working:
+        if not complete:
+            print_warning("The checks are taking too long; select a stream manually.")
+        else:
+            print_warning("No source answered the check.")
+        return None
+
+    print_success(
+        f"{len(working)}/{len(entries)} source(s) ready, best is "
+        f"[cyan]{working[0]['source']}[/cyan]"
+    )
+    options = [_checked_label(entry) for entry in working]
+    if dead:
+        options.extend(["", f"── Unreachable ({len(dead)}) ──"])
+        options.extend(
+            f"── ✗ {entry['source']} · {_probe_reason(entry['probe'].get('error'))}"
+            for entry in dead
+        )
+    options.append("← Back to stream list")
+
+    index = select_from_list(options, "⚡ Select source (best quality first):")
+    return working[index] if index < len(working) else None
+
+
+def _select_stream(entries, checker, live_menu):
+    """The stream menu, with a live verdict marker while checks land."""
+    auto_row = len(entries) > 1
+
+    def build_menu():
+        prompt = "📺 Select Stream:"
+        if live_menu:
+            checking = sum(1 for entry in entries if "probe" not in entry)
+            unreachable = sum(
+                1 for entry in entries if (entry.get("probe") or {}).get("ok") is False
+            )
+            status = [f"{len(entries)} source(s)"]
+            if checking:
+                status.append(f"{checking} checking")
+            if unreachable:
+                status.append(f"{unreachable} unreachable")
+            prompt = f"📺 Select Stream · {' · '.join(status)}:"
+
+        options = [AUTO_OPTION] if auto_row else []
+        options.extend(
+            f"{entry['source']} - {entry['quality']} · {entry['language']} "
+            f"({entry['type']}){_probe_marker(entry)}"
+            for entry in entries
+        )
+        options.append("← Back")
+        return options, prompt
+
+    options, prompt = build_menu()
+    choice = select_from_list(
+        options, prompt, refresher=build_menu if live_menu else None
+    )
+
+    if choice == len(options) - 1:
+        return None
+    if auto_row and choice == 0:
+        selection = _select_checked(entries, checker)
+        return _RETRY if selection is None else selection
+    return entries[choice - (1 if auto_row else 0)]
+
+
+def _play_entry(selection, subtitle_tracks, display_title) -> bool:
+    """Play a picked stream, reusing the embed resolution when there is one."""
+    probe = selection.get("probe") or {}
+    resolved = probe.get("resolved")
+    if resolved is not None:
+        return play_video(
+            selection["url"],
+            headers=resolved.headers,
+            title=display_title,
+            subtitle_url=None,
+            subtitles=subtitle_tracks,
+            resolved=resolved,
+        )
+    return play_video(
+        selection["url"],
+        headers=dict(selection.get("headers") or {}),
+        title=display_title,
+        subtitle_url=None,
+        subtitles=subtitle_tracks,
+        is_direct=_is_direct(selection),
+        is_mp4=(selection.get("type") or "").upper() == "MP4",
+    )
 
 
 def _display_title(title, is_movie, season, episode):
@@ -270,61 +562,76 @@ def _play(
         pause()
         return False
 
-    while True:
-        options = [
-            f"{entry['source']} - {entry['quality']} · {entry['language']} "
-            f"({entry['type']})"
-            for entry in playable
-        ] + ["← Back"]
-        index = select_from_list(options, "📺 Select Stream:")
-        if index == len(playable):
-            return False
+    checker = _LinkChecker(playable).start()
+    live_menu = supports_live_refresh()
 
-        selection = playable[index]
-        subtitle_tracks = _pick_subtitles(
-            selection, title, imdb_id, is_movie, season, episode
-        )
-        if subtitle_tracks == "back":
-            continue
+    # The auto-source setting probes every source and launches the best one
+    # without ever showing the stream menu (same behaviour as the other
+    # providers). Background checks keep running even when the menu is shown.
+    best = None
+    if tracker.get_auto_source() and len(playable) > 1:
+        print_info("Testing sources...")
+        if _wait_for_checks(checker):
+            ranked = _checked_ranked(playable)
+            best = ranked[0] if ranked else None
+        if best is None:
+            print_warning("No source answered the check, select one manually.")
+        else:
+            print_success(f"Auto-picked: [cyan]{_checked_label(best)}[/cyan]")
 
-        final_url = selection["url"]
-        is_direct = _is_direct(selection)
-        display_title = _display_title(title, is_movie, season, episode)
-        print_info(f"Starting playback: [cyan]{display_title}[/cyan]")
+    try:
+        while True:
+            if best is not None:
+                selection, best = best, None
+            else:
+                selection = _select_stream(playable, checker, live_menu)
+                if selection is _RETRY:
+                    continue
+                if selection is None:
+                    return False
 
-        headers = dict(selection.get("headers") or {})
-        success = play_video(
-            final_url,
-            headers=headers,
-            title=display_title,
-            subtitle_url=None,
-            subtitles=subtitle_tracks,
-            is_direct=is_direct,
-            is_mp4=(selection.get("type") or "").upper() == "MP4",
-        )
-
-        if success:
-            tracker.save_progress(
-                provider="Movix",
-                series_title=title,
-                season_title="Movie" if is_movie else f"Season {season}",
-                episode_title="Movie" if is_movie else f"Episode {episode}",
-                series_url=f"tmdb:{tmdb_id}|imdb:{imdb_id or ''}",
-                season_url="",
-                episode_url="",  # links expire: re-search on resume
-                logo_url=logo_url,
+            subtitle_tracks = _pick_subtitles(
+                selection, title, imdb_id, is_movie, season, episode
             )
-            print_success("Local progress saved.")
-            return True
+            if subtitle_tracks == "back":
+                continue
 
-        # Many provider links are dead or expired: offer another source.
-        retry = select_from_list(
-            ["Try another source", "← Back"],
-            "Playback failed or was cancelled. What would you like to do?",
-        )
-        if retry == 1:
-            pause()
-            return False
+            display_title = _display_title(title, is_movie, season, episode)
+            print_info(f"Starting playback: [cyan]{display_title}[/cyan]")
+
+            probe = selection.get("probe") or {}
+            if probe.get("ok") is False:
+                print_warning(
+                    f"{selection['source']} did not answer the check "
+                    f"({_probe_reason(probe.get('error'))}); trying anyway."
+                )
+
+            success = _play_entry(selection, subtitle_tracks, display_title)
+
+            if success:
+                tracker.save_progress(
+                    provider="Movix",
+                    series_title=title,
+                    season_title="Movie" if is_movie else f"Season {season}",
+                    episode_title="Movie" if is_movie else f"Episode {episode}",
+                    series_url=f"tmdb:{tmdb_id}|imdb:{imdb_id or ''}",
+                    season_url="",
+                    episode_url="",  # links expire: re-search on resume
+                    logo_url=logo_url,
+                )
+                print_success("Local progress saved.")
+                return True
+
+            # Many provider links are dead or expired: offer another source.
+            retry = select_from_list(
+                ["Try another source", "← Back"],
+                "Playback failed or was cancelled. What would you like to do?",
+            )
+            if retry == 1:
+                pause()
+                return False
+    finally:
+        checker.stop()
 
 
 def _episode_loop(
