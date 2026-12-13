@@ -539,10 +539,10 @@ def _continue_watching_entry(user_id: int, entry: dict):
             print_warning("No episodes found.")
             return
 
-        lang_idx = select_from_list(langs + ["← Back"], "🌍 Select Language:")
-        if lang_idx == len(langs):
+        selected_lang = anime_sama_handler._select_language(langs)
+        if selected_lang is None:
             return
-        episodes = season.episodes[langs[lang_idx]]
+        episodes = season.episodes[selected_lang]
 
         start_ep_idx = _auto_select_episode(episodes, next_episode_num)
         if start_ep_idx is None:

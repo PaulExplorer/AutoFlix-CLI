@@ -12,51 +12,8 @@ from ..scraping import franime
 from ..scraping.utils import NoEpisodesFoundError
 from ..tracker import tracker
 from .anilist_update import _update_anilist_progress
+from .language_pref import select_language as _select_language
 from .playback import play_episode_flow
-
-# On FRAnime the catalogue exposes exactly two languages: "vo" (original
-# with subtitles) and "vf" (French dub). The season episodes dict keys them
-# in uppercase.
-VO_CODE = "VO"
-
-
-def pick_language_auto(langs):
-    """Return a language key to auto-select, or None to ask the user.
-
-    Reuses the Anime-Sama language setting ("vo" / "other" / "manual").
-    """
-    pref = tracker.get_sama_lang_pref()
-
-    if pref == "vo":
-        return VO_CODE if VO_CODE in langs else None
-
-    if pref == "other":
-        if len(langs) == 2 and VO_CODE in langs:
-            return next(code for code in langs if code != VO_CODE)
-        return None
-
-    return None
-
-
-def _select_language(langs, prompt="🌍 Select Language:"):
-    """Pick the language using the user's preference, else prompt for it.
-
-    Returns None when the user cancels the manual prompt.
-    """
-    # Without a real choice to make, there is nothing to prefer.
-    if len(langs) == 1:
-        return langs[0]
-
-    auto_lang = pick_language_auto(langs)
-    if auto_lang:
-        print_info(f"Language automatically set to [cyan]{auto_lang}[/cyan]")
-        return auto_lang
-
-    lang_options = langs + ["← Back"]
-    lang_idx = select_from_list(lang_options, prompt)
-    if lang_idx == len(langs):
-        return None
-    return langs[lang_idx]
 
 
 def _resolve_episode_players(series_id, season_index, selected_episode, lang):

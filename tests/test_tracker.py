@@ -90,13 +90,30 @@ def test_ask_subtitles_defaults_and_toggles(tracker):
     assert tracker.get_ask_subtitles() is True
 
 
-def test_sama_lang_pref_default_and_roundtrip(tracker):
-    assert tracker.get_sama_lang_pref() == "manual"
-    for pref in ("vo", "other", "manual"):
-        tracker.set_sama_lang_pref(pref)
-        assert tracker.get_sama_lang_pref() == pref
+def test_anime_lang_pref_default_and_roundtrip(tracker):
+    assert tracker.get_anime_lang_pref() == "manual"
+    for pref in ("vo", "vf", "manual"):
+        tracker.set_anime_lang_pref(pref)
+        assert tracker.get_anime_lang_pref() == pref
 
 
-def test_sama_lang_pref_invalid_value_falls_back_to_manual(tracker):
-    tracker.data["sama_lang_pref"] = "bogus"
-    assert tracker.get_sama_lang_pref() == "manual"
+def test_anime_lang_pref_invalid_value_falls_back_to_manual(tracker):
+    tracker.data["anime_lang_pref"] = "bogus"
+    assert tracker.get_anime_lang_pref() == "manual"
+
+
+def test_anime_lang_pref_reads_legacy_sama_key(tracker):
+    tracker.data["sama_lang_pref"] = "vo"
+    assert tracker.get_anime_lang_pref() == "vo"
+
+
+def test_anime_lang_pref_migrates_legacy_other_to_vf(tracker):
+    tracker.data["sama_lang_pref"] = "other"
+    assert tracker.get_anime_lang_pref() == "vf"
+
+
+def test_anime_lang_pref_rename_clears_legacy_key(tracker):
+    tracker.data["sama_lang_pref"] = "other"
+    tracker.set_anime_lang_pref("vo")
+    assert tracker.data["anime_lang_pref"] == "vo"
+    assert "sama_lang_pref" not in tracker.data

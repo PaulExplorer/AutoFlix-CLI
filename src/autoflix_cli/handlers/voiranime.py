@@ -11,45 +11,8 @@ from ..cli_utils import (
 from ..scraping import voiranime
 from ..tracker import tracker
 from .anilist_update import _update_anilist_progress
+from .language_pref import select_language as _select_language
 from .playback import play_episode_flow
-
-# VoirAnime exposes the original version as "VOSTFR" and the French dub as
-# "VF"; some entries also carry VA (English) and VKR (Korean) dubs.
-VOSTFR_CODE = "VOSTFR"
-VF_CODE = "VF"
-
-
-def pick_language_auto(langs):
-    """Return a language key to auto-select, or None to ask the user."""
-    pref = tracker.get_sama_lang_pref()
-
-    if pref == "vo":
-        return VOSTFR_CODE if VOSTFR_CODE in langs else None
-
-    if pref == "other":
-        if VF_CODE in langs:
-            return VF_CODE
-        if len(langs) == 2 and VOSTFR_CODE in langs:
-            return next(code for code in langs if code != VOSTFR_CODE)
-
-    return None
-
-
-def _select_language(langs, prompt="🌍 Select Language:"):
-    """Pick the language using the user's preference, else prompt for it."""
-    if len(langs) == 1:
-        return langs[0]
-
-    auto_lang = pick_language_auto(langs)
-    if auto_lang:
-        print_info(f"Language automatically set to [cyan]{auto_lang}[/cyan]")
-        return auto_lang
-
-    lang_options = langs + ["← Back"]
-    lang_idx = select_from_list(lang_options, prompt)
-    if lang_idx == len(langs):
-        return None
-    return langs[lang_idx]
 
 
 def _resolve_episode_players(selected_episode):
@@ -239,15 +202,12 @@ def resume_voiranime(data):
         pause()
         return
 
-    # Reuse the language of the saved episode URL when possible.
-    saved_url = data.get("episode_url") or ""
-    saved_lang = saved_url.rstrip("/").rsplit("/", 1)[-1].upper()
-    if saved_lang in langs:
-        selected_lang = saved_lang
-    else:
-        selected_lang = _select_language(langs)
-        if selected_lang is None:
-            return
+    # Honor the shared VO/VF preference instead of silently reusing the
+    # saved episode language, so the setting behaves the same on resume
+    # as in the normal browsing flow.
+    selected_lang = _select_language(langs)
+    if selected_lang is None:
+        return
 
     episodes = season_data.episodes[selected_lang]
     start_ep_idx = 0

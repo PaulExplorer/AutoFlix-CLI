@@ -43,9 +43,9 @@ from .update_checker import start_update_check
 _GITHUB_URL = "https://github.com/PaulExplorer/AutoFlix-CLI"
 _ISSUES_URL = "https://github.com/PaulExplorer/AutoFlix-CLI/issues"
 
-_SAMA_PREF_DISPLAY = {
-    "vo": "Auto: VO",
-    "other": "Auto: Other (VF)",
+_ANIME_PREF_DISPLAY = {
+    "vo": "VO (original)",
+    "vf": "VF (French dub)",
     "manual": "Manual",
 }
 
@@ -361,8 +361,8 @@ def _run():
                 dev_display = "ON" if dev_mode else "OFF"
                 auto_display = "ON" if auto_source else "OFF"
                 ask_subs_display = "ON" if ask_subs else "OFF"
-                sama_pref = tracker.get_sama_lang_pref()
-                sama_pref_display = _SAMA_PREF_DISPLAY.get(sama_pref, sama_pref)
+                anime_pref = tracker.get_anime_lang_pref()
+                anime_pref_display = _ANIME_PREF_DISPLAY.get(anime_pref, anime_pref)
 
                 opts = [
                     f"Update AniList Token ({'Set' if token else 'Not Set'})",
@@ -371,7 +371,7 @@ def _run():
                     "Manage custom players",
                     f"Auto-pick the best source ({auto_display})",
                     f"Ask for subtitles on playback ({ask_subs_display})",
-                    f"Anime-Sama versions: VO/VF ({sama_pref_display})",
+                    f"Anime version (VO/VF): {anime_pref_display}",
                     f"Developer Mode ({dev_display})",
                 ]
                 if dev_mode:
@@ -432,22 +432,24 @@ def _run():
                     pause()
 
                 elif s_choice == 6:
+                    v_options = [
+                        "VO — Original Japanese audio (VOSTFR when available)",
+                        "VF — French dub (ask when unavailable)",
+                        "Manual — Always ask which version to play",
+                        "← Back",
+                    ]
                     v_choice = select_from_list(
-                        [
-                            "VO — Always take the original version (VOSTFR) "
-                            "when available",
-                            "Other — Take the dubbed version when the only "
-                            "choice is VO vs one other; ask if there are more",
-                            "Manual — Always ask which version to play",
-                        ],
-                        "Anime-Sama: preferred version:",
+                        v_options,
+                        "Preferred anime version:",
                     )
-                    tracker.set_sama_lang_pref(
-                        ["vo", "other", "manual"][v_choice]
+                    if v_choice == len(v_options) - 1:
+                        continue
+                    tracker.set_anime_lang_pref(
+                        ["vo", "vf", "manual"][v_choice]
                     )
                     print_success(
-                        f"Anime-Sama version preference: "
-                        f"{_SAMA_PREF_DISPLAY[tracker.get_sama_lang_pref()]}"
+                        f"Anime version preference: "
+                        f"{_ANIME_PREF_DISPLAY[tracker.get_anime_lang_pref()]}"
                     )
                     pause()
 

@@ -231,22 +231,34 @@ class ProgressTracker:
         self.data["auto_source"] = bool(enabled)
         self._save_data()
 
-    # --- Anime-Sama Language Preference ---
+    # --- Anime Language Preference ---
 
-    def get_sama_lang_pref(self) -> str:
-        """How to pick the audio version on Anime-Sama.
+    def get_anime_lang_pref(self) -> str:
+        """How to pick the audio version on every anime provider.
 
         Returns one of:
-          "vo"     -> auto-select the original version (VO / VOSTFR).
-          "other"  -> when the only choice is VO vs one other version, take
-                      the other one; with more options, stay manual.
+          "vo"     -> auto-select the original version (VOSTFR / VO).
+          "vf"     -> auto-select the French dub.
           "manual" -> never auto-select, always ask (default).
-        """
-        pref = self.data.get("sama_lang_pref", "manual")
-        return pref if pref in ("vo", "other", "manual") else "manual"
 
-    def set_sama_lang_pref(self, pref: str):
-        self.data["sama_lang_pref"] = pref
+        The legacy Anime-Sama-only key/value (``sama_lang_pref``, whose
+        ``"other"`` meant the dub) is still read so existing users keep
+        their setting after the rename.
+        """
+        pref = self.data.get("anime_lang_pref")
+        if pref is None:
+            pref = self.data.get("sama_lang_pref", "manual")
+
+        # Migrate the old "other" choice to the explicit "vf" one.
+        if pref == "other":
+            pref = "vf"
+
+        return pref if pref in ("vo", "vf", "manual") else "manual"
+
+    def set_anime_lang_pref(self, pref: str):
+        pref = "vf" if pref == "other" else pref
+        self.data["anime_lang_pref"] = pref
+        self.data.pop("sama_lang_pref", None)
         self._save_data()
 
     # --- Subtitles Prompt ---
