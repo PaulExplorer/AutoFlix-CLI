@@ -171,6 +171,6 @@ DEFAULT_SOURCE_PORTAL = {
     "hexa-referer": "https://hexa.su",
     "multi-decrypt": "https://enc-dec.app/api",
     "mapple": "https://mapple.uk",
-    "movix": "https://movix.online",
+    "movix": "https://movix.ninja",
     "movix-api": "",
 }

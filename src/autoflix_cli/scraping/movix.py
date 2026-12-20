@@ -49,7 +49,7 @@ def _http_get(url: str, **kwargs):
 
 
 # Landing page that lists the current official instance.
-DEFAULT_PORTAL = "https://movix.online"
+DEFAULT_PORTAL = "https://movix.ninja"
 
 PORTAL_TIMEOUT = 10
 API_TIMEOUT = 15
