@@ -158,8 +158,15 @@ def search(query: str) -> list[SearchResult]:
                 )
             )
 
-    # Make animes whose main title contains the query and at the begining appear first
-    results.sort(key=lambda r: not _normalize(r.title).startswith(query))
+    # Rank by main title: starts with the query first, then contains it,
+    # then titles matched only through an alternative variant. The sort is
+    # stable, so catalogue order is kept within each rank.
+    results.sort(
+        key=lambda r: (
+            not _normalize(r.title).startswith(query),
+            query not in _normalize(r.title),
+        )
+    )
 
     return results
 
