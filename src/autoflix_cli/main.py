@@ -13,18 +13,7 @@ from .cli_utils import (
     print_warning,
     select_from_list,
 )
-from .handlers import (
-    anilist,
-    anime_sama,
-    coflix,
-    franime,
-    french_stream,
-    global_search,
-    goldenanime,
-    goldenms,
-    movix,
-    voiranime,
-)
+from .handlers import anilist
 from .handlers.devtest import (
     handle_dev_playback_mode_test,
     handle_dev_scraper_test,
@@ -36,7 +25,7 @@ from .player_manager import (
     get_player_display,
     slugify_custom_name,
 )
-from .providers_registry import registry
+from .providers import providers_for_language
 from .tracker import tracker
 from .update_checker import start_update_check
 
@@ -216,61 +205,7 @@ def _run():
     setup_logging()
     apply_developer_logging(tracker.get_developer_mode())
 
-    # Register Providers
-    registry.register(
-        "🌐 Global (All providers)",
-        global_search.handle_global_search,
-        supported_languages=None,
-        key="global",
-    )
-    registry.register(
-        "🎌 Anime-Sama (Anime and animated movies)",
-        anime_sama.handle_anime_sama,
-        supported_languages=["fr"],
-        key="anime_sama",
-    )
-    registry.register(
-        "🎴 FRAnime (Anime)",
-        franime.handle_franime,
-        supported_languages=["fr"],
-        key="franime",
-    )
-    registry.register(
-        "📺 VoirAnime (Anime VF/VOSTFR)",
-        voiranime.handle_voiranime,
-        supported_languages=["fr"],
-        key="voiranime",
-    )
-    registry.register(
-        "✨ GoldenAnime (VO and Subtitles)",
-        goldenanime.handle_goldenanime,
-        supported_languages=None,
-        key="goldenanime",
-    )
-    registry.register(
-        "🌟 GoldenMS (Movies & Series)",
-        goldenms.handle_goldenms,
-        supported_languages=None,
-        key="goldenms",
-    )
-    registry.register(
-        "🎥 Movix (Movies & Series)",
-        movix.handle_movix,
-        supported_languages=None,
-        key="movix",
-    )
-    registry.register(
-        "🎬 Coflix (Series and movies)",
-        coflix.handle_coflix,
-        supported_languages=["fr"],
-        key="coflix",
-    )
-    registry.register(
-        "🇫🇷 French-Stream (Series and movies)",
-        french_stream.handle_french_stream,
-        supported_languages=["fr"],
-        key="french_stream",
-    )
+    # Providers are declared in autoflix_cli.providers (menu order there).
 
     # Start background update check without blocking the UI
     update_check = start_update_check()
@@ -335,13 +270,13 @@ def _run():
 
         if choice_idx == providers_idx:
             user_lang = tracker.get_language()
-            available_providers = registry.get_providers(user_lang)
+            available_providers = providers_for_language(user_lang)
 
-            p_items = [p["name"] for p in available_providers] + ["← Back"]
+            p_items = [p.display_name for p in available_providers] + ["← Back"]
             p_idx = select_from_list(p_items, "Select a Provider:")
 
             if p_idx < len(available_providers):
-                available_providers[p_idx]["handler"]()
+                available_providers[p_idx].handler_fn()
             continue
 
         if choice_idx == settings_idx:

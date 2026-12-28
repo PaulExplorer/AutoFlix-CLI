@@ -286,6 +286,9 @@ print(af.proxy_url(stream, headers=first["headers"], kind="video"))
 
 The implementation lives in `src/autoflix_cli/api.py`, a thin facade over
 `autoflix_cli.scraping` (scrapers and extractors) and `autoflix_cli.proxy`
-(the playback proxy). Run the CLI suite with `pytest tests/ -q` after any
+(the playback proxy). Providers themselves are declared in
+`autoflix_cli.providers` — menu, global search, history and this API all
+read the same descriptors; see [ADDING_A_PROVIDER.md](ADDING_A_PROVIDER.md)
+to add one. Run the CLI suite with `pytest tests/ -q` after any
 change. Licensing (GPL-3.0) applies to any reuse of these modules - see
 `LICENSE` and `README.md` for the CLI-side documentation.

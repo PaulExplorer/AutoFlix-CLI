@@ -5,38 +5,15 @@ from .cli_utils import (
     print_warning,
     select_from_list,
 )
-from .handlers import (
-    anime_sama,
-    coflix,
-    franime,
-    french_stream,
-    goldenanime,
-    goldenms,
-    movix,
-    voiranime,
-)
+from .providers import get_provider_by_history_name
 from .tracker import tracker
 
 
 def handle_resume(data):
-    """Dispatch resume to provider."""
-    provider = data["provider"]
-    if provider == "Anime-Sama":
-        anime_sama.resume_anime_sama(data)
-    elif provider == "Coflix":
-        coflix.resume_coflix(data)
-    elif provider == "French-Stream":
-        french_stream.resume_french_stream(data)
-    elif provider == "GoldenAnime":
-        goldenanime.resume_goldenanime(data)
-    elif provider == "GoldenMS":
-        goldenms.resume_goldenms(data)
-    elif provider == "Movix":
-        movix.resume_movix(data)
-    elif provider == "VoirAnime":
-        voiranime.resume_voiranime(data)
-    elif provider == "FRAnime":
-        franime.resume_franime(data)
+    """Dispatch resume to the provider named by the saved history entry."""
+    provider = get_provider_by_history_name(data["provider"])
+    if provider is not None and provider.resume_fn is not None:
+        provider.resume_fn(data)
 
 
 def format_history_entry(entry: dict) -> str:
@@ -45,30 +22,27 @@ def format_history_entry(entry: dict) -> str:
     Shared by the history view and the home "Resume" shortcut so the
     two can never diverge.
     """
-    provider = entry.get("provider", "")
+    provider = get_provider_by_history_name(entry.get("provider", ""))
+    fmt = provider.history_format if provider is not None else "standard"
     series = entry.get("series_title", "")
     season = entry.get("season_title", "")
     episode = entry.get("episode_title", "")
     is_movie = season == "Movie" or episode == "Movie"
 
-    if provider == "Coflix":
+    if fmt == "coflix":
         if is_movie:
             return f"{series} (Movie)"
         clean_season = season.replace(series, "").strip(" -")
         if not clean_season:
             clean_season = season
         return f"{series} - {clean_season} - {episode}"
-    if provider == "French-Stream":
+    if fmt == "no_season_movie":
         if is_movie:
             return f"{series} (Movie)"
         return f"{series} - {episode}"
-    if provider == "GoldenAnime":
+    if fmt == "series_episode":
         return f"{series} - {episode}"
-    if provider == "GoldenMS":
-        if is_movie:
-            return f"{series} (Movie)"
-        return f"{series} - {season} - {episode}"
-    if provider == "Movix":
+    if fmt == "standard_movie":
         if is_movie:
             return f"{series} (Movie)"
         return f"{series} - {season} - {episode}"

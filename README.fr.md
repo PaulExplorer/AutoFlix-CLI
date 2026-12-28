@@ -78,6 +78,9 @@ pip install -e .
 uv run autoflix
 ```
 
+Les providers sont déclarés dans `src/autoflix_cli/providers/` — voir
+[docs/ADDING_A_PROVIDER.md](docs/ADDING_A_PROVIDER.md) pour en ajouter un.
+
 ## 📚 Crédits
 
 Ce projet s'appuie sur la logique et l'inspiration de plusieurs projets open source :

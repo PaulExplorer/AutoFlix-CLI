@@ -12,6 +12,7 @@ from ..cli_utils import (
     print_warning,
     select_from_list,
 )
+from ..providers import get_provider
 from ..scraping import anime_sama as anime_sama_scraper
 from ..scraping import franime as franime_scraper
 from ..scraping import voiranime as voiranime_scraper
@@ -366,18 +367,20 @@ def _continue_watching_entry(user_id: int, entry: dict):
         print_info(f"Target: [cyan]{media_title}[/cyan] - Episode {next_episode_num}")
 
     # --- Provider Selection ---
-    providers = ["Anime-Sama (VF/VOSTFR)", "GoldenAnime (VO)", "📺 VoirAnime (VF/VOSTFR)", "FrAnime (VF/VOSTFR)", "← Back"]
+    anilist_keys = ["anime_sama", "goldenanime", "voiranime", "franime"]
+    providers = [get_provider(k).anilist_menu_label for k in anilist_keys] + ["← Back"]
     p_choice = select_from_list(providers, "Select Provider:")
 
-    if p_choice == 4:  # Back
+    if p_choice == len(providers) - 1:  # Back
         return
+    selected_key = anilist_keys[p_choice]
 
     # Extract cover URL
     cover_url = media.get("coverImage", {}).get(
         "large"
     ) or media.get("coverImage", {}).get("medium")
 
-    if p_choice == 1:  # GoldenAnime
+    if selected_key == "goldenanime":
         goldenanime.handle_goldenanime_episode(
             title=media_title,
             anilist_id=media_id,
@@ -386,7 +389,7 @@ def _continue_watching_entry(user_id: int, entry: dict):
         )
         return
 
-    if p_choice == 2:  # VoirAnime
+    if selected_key == "voiranime":
         series = _search_and_select_series(voiranime_scraper, media_title, romaji_title)
         if not series or not series.seasons:
             if series and not series.seasons:
@@ -447,7 +450,7 @@ def _continue_watching_entry(user_id: int, entry: dict):
             break
         return
 
-    if p_choice == 3:  # FrAnime
+    if selected_key == "franime":
         series = _search_and_select_series(franime_scraper, media_title, romaji_title)
         if not series or not series.seasons:
             if series and not series.seasons:

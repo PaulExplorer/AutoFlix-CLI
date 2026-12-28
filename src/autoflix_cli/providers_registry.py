@@ -1,54 +1,37 @@
-from typing import Callable, List, Optional
+"""Legacy shim over :mod:`autoflix_cli.providers`.
+
+Kept so existing ``from .providers_registry import registry`` imports
+keep working. New code should use ``autoflix_cli.providers`` directly.
+"""
+
+from .providers import Provider, all_providers, register_provider
 
 
 class ProviderRegistry:
-    def __init__(self):
-        self.providers = []
+    """Old dict-shaped view of the provider list, for compatibility."""
 
-    def register(
-        self,
-        name: str,
-        handler: Callable,
-        supported_languages: Optional[List[str]] = None,
-        key: Optional[str] = None,
-    ):
-        """
-        Register a streaming provider.
-
-        :param name: Display name of the provider (e.g. '🎌 Anime-Sama').
-        :param handler: The function to execute when this provider is chosen.
-        :param supported_languages: List of languages ('fr', 'en', etc.). None means all languages are supported.
-        :param key: Stable identifier used by other features (e.g. the global
-            search) to target this provider programmatically.
-        """
-        self.providers.append(
-            {
-                "name": name,
-                "handler": handler,
-                "supported_languages": supported_languages,
-                "key": key,
-            }
+    def register(self, name, handler=None, supported_languages=None, key=None):
+        register_provider(
+            Provider(
+                key=key or name,
+                display_name=name,
+                languages=tuple(supported_languages) if supported_languages else None,
+                handler=handler,
+            )
         )
 
-    def get_providers(self, target_language: Optional[str] = None) -> List[dict]:
-        """
-        Get all providers that support the target language.
-        If target_language is None, returns all providers.
-        """
-        if not target_language:
-            return self.providers
-
-        filtered = []
-        for p in self.providers:
-            # If supported_languages is None, it supports everything
-            if (
-                p["supported_languages"] is None
-                or target_language in p["supported_languages"]
-            ):
-                filtered.append(p)
-
-        return filtered
+    def get_providers(self, target_language=None) -> list:
+        return [
+            {
+                "name": p.display_name,
+                "handler": p.handler_fn,
+                "supported_languages": list(p.languages) if p.languages else None,
+                "key": p.key,
+            }
+            for p in all_providers()
+            if p.supports_language(target_language)
+        ]
 
 
-# Global singleton instance
+# Global singleton instance (legacy)
 registry = ProviderRegistry()

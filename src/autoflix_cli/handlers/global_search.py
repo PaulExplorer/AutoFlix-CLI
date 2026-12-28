@@ -19,61 +19,22 @@ from ..cli_utils import (
     print_warning,
     select_from_list,
 )
-from ..providers_registry import registry
-from ..scraping import anime_sama as anime_sama_scraper
-from ..scraping import coflix as coflix_scraper
-from ..scraping import franime as franime_scraper
-from ..scraping import french_stream as french_stream_scraper
-from ..scraping import movix as movix_scraper
-from ..scraping import voiranime as voiranime_scraper
+from ..providers import all_providers, providers_for_language
 from ..tracker import tracker
-from . import anime_sama, coflix, franime, french_stream, movix, voiranime
-
-# provider key -> search/open entry points
-_SOURCES = {
-    "anime_sama": {
-        "label": "Anime-Sama",
-        "website": anime_sama_scraper.get_website_url,
-        "search": anime_sama_scraper.search,
-        "open": anime_sama.open_result,
-    },
-    "franime": {
-        "label": "FRAnime",
-        "website": franime_scraper.get_website_url,
-        "search": franime_scraper.search,
-        "open": franime.open_result,
-    },
-    "voiranime": {
-        "label": "VoirAnime",
-        "website": voiranime_scraper.get_website_url,
-        "search": voiranime_scraper.search,
-        "open": voiranime.open_result,
-    },
-    "coflix": {
-        "label": "Coflix",
-        "website": coflix_scraper.get_website_url,
-        "search": coflix_scraper.search,
-        "open": coflix.open_result,
-    },
-    "french_stream": {
-        "label": "French-Stream",
-        "website": french_stream_scraper.get_website_url,
-        "search": french_stream_scraper.search,
-        "open": french_stream.open_result,
-    },
-    "movix": {
-        "label": "Movix",
-        "website": movix_scraper.get_website_url,
-        "search": movix_scraper.search,
-        "open": movix.open_result,
-    },
-}
 
 
 def _select_sources(allowed_keys):
     """Global sources restricted to the providers active for the user."""
     return [
-        {"key": key, **spec} for key, spec in _SOURCES.items() if key in allowed_keys
+        {
+            "key": provider.key,
+            "label": provider.history_name or provider.key,
+            "website": provider.website_fn,
+            "search": provider.search_fn,
+            "open": provider.open_fn,
+        }
+        for provider in all_providers()
+        if provider.key in allowed_keys and provider.searchable
     ]
 
 
@@ -160,7 +121,7 @@ def handle_global_search():
     print_header("🌐 Global")
 
     user_lang = tracker.get_language()
-    allowed = {p["key"] for p in registry.get_providers(user_lang)}
+    allowed = {p.key for p in providers_for_language(user_lang)}
     sources = _select_sources(allowed)
     opens = {spec["key"]: spec["open"] for spec in sources}
 
