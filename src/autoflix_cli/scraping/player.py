@@ -7,7 +7,9 @@ URLs to extractors, and re-exports the extractor functions so existing
 """
 
 import os
+import re
 import time
+import urllib.parse
 
 from ..cli_utils import print_warning
 from ..config_loader import load_config_async
@@ -29,6 +31,7 @@ from .extractors.sendvid import get_hls_link_sendvid
 from .extractors.sibnet import get_hls_link_sibnet
 from .extractors.uqload import get_hls_link_uqload
 from .extractors.veev import get_hls_link_veev
+from .extractors.vidhigh import get_hls_link_vidhigh
 from .extractors.vidmoly import get_hls_link_vidmoly
 from .extractors.vidoza import get_hls_link_vidoza
 from .extractors.vidzy import get_hls_link_vidzy
@@ -50,6 +53,7 @@ __all__ = [
     "get_hls_link_sibnet",
     "get_hls_link_uqload",
     "get_hls_link_veev",
+    "get_hls_link_vidhigh",
     "get_hls_link_vidmoly",
     "get_hls_link_vidoza",
     "get_hls_link_vidzy",
@@ -145,6 +149,7 @@ PLAYER_EXTRACTORS = {
     "filemoon": get_hls_link_filemoon,
     "kakaflix": get_hls_link_kakaflix,
     "myvidplay": get_hls_link_myvidplay,
+    "vidhigh": get_hls_link_vidhigh,
     "vidmoly": get_hls_link_vidmoly,
     "embed4me": get_hls_link_embed4me,
     "veev": get_hls_link_veev,
@@ -153,6 +158,17 @@ PLAYER_EXTRACTORS = {
     "xupload": get_hls_link_xupload,
     "voe": get_hls_link_voe,
 }
+
+
+# Voe rotates mirror domains constantly (random concatenated-word .com
+# hosts serving /e/<media-id>); unknown ones are recognised by shape and
+# probed with the voe extractor before being declared unsupported.
+_VOE_EMBED_RE = re.compile(r"^/e/[A-Za-z0-9]{10,}(?:/|$)")
+_VOE_FALLBACK_CONFIG = {"type": "voe", "modes": {"mpv": "proxy"}}
+
+
+def _looks_like_voe_embed(url: str) -> bool:
+    return bool(_VOE_EMBED_RE.match(urllib.parse.urlsplit(url).path))
 
 
 def get_hls_link(url: str, headers: dict | None = None, return_subs: bool = False) -> str | tuple[str | None, str | None] | None:
@@ -200,6 +216,21 @@ def get_hls_link(url: str, headers: dict | None = None, return_subs: bool = Fals
                 return stream_url, subtitle_url
             return stream_url
 
+    # Unknown host with a Voe-shaped /e/<id> path: probe with the voe
+    # extractor (rotating mirrors are not all in the config yet).
+    if _looks_like_voe_embed(url):
+        try:
+            result = get_hls_link_voe(url, headers, _VOE_FALLBACK_CONFIG)
+        except Exception:
+            result = None
+        if isinstance(result, tuple):
+            stream_url, subtitle_url = result
+        else:
+            stream_url, subtitle_url = result, None
+        if return_subs:
+            return stream_url, subtitle_url
+        return stream_url
+
     if return_subs:
         return None, None
     return None
@@ -222,7 +253,9 @@ def is_supported(url: str) -> bool:
         return any(kp in url_lower for kp in kakaflix_players.keys())
 
     wait_players()
-    return any(player in url_lower for player in players.keys())
+    if any(player in url_lower for player in players.keys()):
+        return True
+    return _looks_like_voe_embed(url)
 
 
 def match_player_config(url: str) -> tuple:
@@ -234,6 +267,8 @@ def match_player_config(url: str) -> tuple:
     for embed_name, config in players.items():
         if embed_name in url.lower():
             return config, embed_name
+    if _looks_like_voe_embed(url):
+        return dict(_VOE_FALLBACK_CONFIG), "voe"
     return {}, ""
 
 
