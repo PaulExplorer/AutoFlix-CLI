@@ -71,26 +71,62 @@ def get_hls_link_voe(url: str, headers: dict = None, config: dict = None) -> str
         html = response.text
         web_url = str(response.url or web_url)
 
-    m = re.search(r'json">\["([^"]+)"]</script>\s*<script\s*src="([^"]+)', html)
+    # Encoded payload: <script type="application/json">["<ct>"]</script>
+    m = re.search(r'json">\s*\[\s*"([^"]+)"', html)
     if not m:
         return None
+    ct = m.group(1)
 
-    ct, js_path = m.group(1), m.group(2)
-    js_url = urllib.parse.urljoin(web_url, js_path)
-    js_resp = get_scraper().get(js_url, headers=req_headers, impersonate="chrome")
-    js_resp.raise_for_status()
-    js_html = js_resp.text
+    # The LUT-holding script used to sit immediately after the payload
+    # script; current templates load it later (e.g. /js/loader.<hash>.js,
+    # after unrelated inline scripts). Try the immediately-following script
+    # first (old template), then every same-host script in page order,
+    # preferring loader-like names which carry the player bootstrap.
+    page_host = urllib.parse.urlparse(web_url).netloc
+    candidates: list[str] = []
+    following = re.search(
+        r'</script>\s*<script[^>]*\bsrc="([^"]+)', html[m.end():m.end() + 500]
+    )
+    script_srcs = [
+        match.group(1) for match in re.finditer(r'<script[^>]*\bsrc="([^"]+)', html)
+    ]
+    ordered = ([following.group(1)] if following else []) + script_srcs
+    for src in ordered:
+        js_url = urllib.parse.urljoin(web_url, src)
+        if urllib.parse.urlparse(js_url).netloc != page_host:
+            continue
+        if js_url not in candidates:
+            candidates.append(js_url)
+    candidates.sort(
+        key=lambda u: 0 if "loader" in urllib.parse.urlparse(u).path else 1
+    )
 
-    lut_match = re.search(r"(\[(?:'\W{2}'[,\]]){1,9})", js_html)
-    if not lut_match:
-        return None
-
-    try:
-        data = _voe_decode(ct, lut_match.group(1))
-    except Exception:
-        return None
-
-    if not isinstance(data, dict):
+    data = None
+    for js_url in candidates:
+        try:
+            js_resp = get_scraper().get(
+                js_url, headers=req_headers, impersonate="chrome"
+            )
+        except Exception:
+            continue
+        if js_resp.status_code != 200:
+            continue
+        lut_match = re.search(r"(\[(?:'\W{2}'[,\]]){1,9})", js_resp.text)
+        if not lut_match:
+            continue
+        try:
+            decoded = _voe_decode(ct, lut_match.group(1))
+        except Exception:
+            continue
+        if isinstance(decoded, dict) and (
+            decoded.get("source")
+            or decoded.get("file")
+            or decoded.get("direct_access_url")
+            or decoded.get("fallback")
+        ):
+            data = decoded
+            break
+    if data is None:
         return None
 
     # New format: {"source": "<m3u8>", "fallback": [{"file": "<mp4>"}], ...}
