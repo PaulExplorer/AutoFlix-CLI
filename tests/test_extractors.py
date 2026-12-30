@@ -1,9 +1,19 @@
 """Offline tests for the repaired extractors (no network)."""
 
 import base64
+import codecs
+import json
+import urllib.parse
 
 from autoflix_cli.scraping import player
-from autoflix_cli.scraping.extractors import common, filemoon, uqload, xupload
+from autoflix_cli.scraping.extractors import (
+    common,
+    filemoon,
+    uqload,
+    vidhigh,
+    voe,
+    xupload,
+)
 
 
 def _xupload_blob(url: str, hostname: str, width_n: int | None) -> str:
@@ -180,3 +190,110 @@ def test_uqload_delegates_to_default(monkeypatch):
         == "https://cdn.example.com/master.m3u8"
     )
     assert seen["url"] == "https://uqload.cx/embed-abc.html"
+
+
+class _FullStubResponse:
+    def __init__(self, text, url, headers=None, status_code=200):
+        self.text = text
+        self.url = url
+        self.headers = headers or {}
+        self.status_code = status_code
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return json.loads(self.text)
+
+
+def _voe_encode_ct(payload: dict) -> str:
+    """Inverse of voe._voe_decode for a symbols-only LUT pair set."""
+    step1 = base64.b64encode(json.dumps(payload).encode()).decode()
+    step2 = "".join(chr(ord(ch) + 3) for ch in step1[::-1])
+    step3 = base64.b64encode(step2.encode()).decode()
+    with_pairs = "@$".join(step3[i : i + 8] for i in range(0, len(step3), 8))
+    return codecs.encode(with_pairs, "rot_13")
+
+
+def test_voe_finds_loader_script_not_adjacent_to_payload(monkeypatch):
+    # Current template: payload script, then unrelated inline scripts, then
+    # the /js/loader.<hash>.js holding the LUT.
+    ct = _voe_encode_ct({"source": "https://cdn.example.com/master.m3u8"})
+    page = (
+        '<script type="application/json">["' + ct + '"]</script>\n'
+        "<script>(function(){var langs=['en','fr']})()</script>\n"
+        '<script src="/js/loader.abc123.js"></script>\n'
+        '<script src="https://ads.example.com/x.js"></script>'
+    )
+    embed = "https://brittanytotalunder.com/e/abc123XYZ9"
+
+    class _Session:
+        def get(self, url, headers=None, impersonate=None):
+            if "loader" in url:
+                return _FullStubResponse(
+                    "var l=['@$','^^','~@','%?','*~','!!','#&'];", url
+                )
+            return _FullStubResponse(page, embed)
+
+    monkeypatch.setattr(voe, "get_scraper", lambda: _Session())
+    assert (
+        voe.get_hls_link_voe(embed, {})
+        == "https://cdn.example.com/master.m3u8"
+    )
+
+
+def test_vidhigh_prefers_hls_lane_and_encrypts_with_hostname(monkeypatch):
+    host = "vidhigh-player.com"
+    slug = "abc123XYZ9"
+    payload = json.dumps(
+        {
+            "stream": {
+                "tiktok": "https://tt.example.com/master.txt",
+                "hls": "https://hls.example.com/master.txt",
+            }
+        }
+    ).encode()
+    cipher_hex = vidhigh._vidhigh_crypt(payload, host, decrypt=False).hex()
+    seen = {}
+
+    class _Session:
+        def get(self, url, headers=None, impersonate=None):
+            if "/api/stream/tracking" in url:
+                query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+                seen["c"] = query["c"][0]
+                return _FullStubResponse(
+                    "", url, headers={"x-tracking": cipher_hex}, status_code=204
+                )
+            return _FullStubResponse(
+                "<html>vidhigh</html>", f"https://{host}/{slug}"
+            )
+
+    monkeypatch.setattr(vidhigh, "get_scraper", lambda: _Session())
+    result = vidhigh.get_hls_link_vidhigh(
+        "https://smoothpre.com/embed/abc123XYZ9", {}
+    )
+    assert result == "https://hls.example.com/master.txt"
+    # The slug must be encrypted with the page hostname as IV seed.
+    plain = vidhigh._vidhigh_crypt(
+        bytes.fromhex(seen["c"]), host, decrypt=True
+    )
+    assert plain.decode() == slug
+
+
+def test_vidhigh_delegates_legacy_page_to_default(monkeypatch):
+    from autoflix_cli.scraping.extractors import default as default_mod
+
+    class _Session:
+        def get(self, url, headers=None, impersonate=None):
+            return _FullStubResponse("<html>EarnVids</html>", url)
+
+    monkeypatch.setattr(vidhigh, "get_scraper", lambda: _Session())
+    monkeypatch.setattr(
+        default_mod,
+        "get_hls_link_default",
+        lambda url, headers, config=None, _depth=0: "https://cdn.example.com/legacy.m3u8",
+    )
+    assert (
+        vidhigh.get_hls_link_vidhigh("https://smoothpre.com/embed/old12345", {})
+        == "https://cdn.example.com/legacy.m3u8"
+    )
