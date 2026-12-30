@@ -6,7 +6,7 @@
 // type        Which extractor in scraping/extractors/ resolves the m3u8.
 //             Values: default, xupload, sendvid, sibnet, uqload, vidoza,
 //             filemoon, kakaflix, myvidplay, vidmoly, embed4me, veev,
-//             xtremestream, vidzy (alias of xupload), voe.
+//             xtremestream, vidzy (alias of xupload), voe, vidhigh.
 //
 // mode        DEFAULT MODE FOR EVERY PLAYER. "proxy" or "direct".
 //             Optional (defaults to "proxy"). Kept for backward
@@ -75,7 +75,7 @@
   // callistanise (its CDN) disguises TS segments as tiny PNG images:
   // direct playback confuses ffmpeg's probe (stream detected as PNG),
   // so segments must be repaired by the local proxy.
-  "minochinos": { "type": "default", "modes": { "mpv": "proxy" } },
+  "minochinos": { "type": "vidhigh", "modes": { "mpv": "proxy" } },
   "movearnpre": {
     "type": "default",
     "referrer": "full",
@@ -83,11 +83,10 @@
     "sec_headers": "Sec-Fetch-Dest:empty;Sec-Fetch-Mode:cors;Sec-Fetch-Site:same-origin",
   },
   "smoothpre": {
-    "type": "default",
-    "referrer": "full",
-    "alt-used": true,
-    "sec_headers": "Sec-Fetch-Dest:empty;Sec-Fetch-Mode:cors;Sec-Fetch-Site:cross-site;Content-Cache: no-cache",
+    "type": "vidhigh",
+    "modes": { "mpv": "proxy" },
   },
+  "vidhigh": { "type": "vidhigh", "modes": { "mpv": "proxy" } },
   "vidhideplus": { "type": "default" },
   "dinisglows": {
     "type": "default",
@@ -161,5 +160,14 @@
   "voe.sx": { "type": "voe", "modes": { "mpv": "proxy" }},
   "jeremyparticipantanything": { "type": "voe", "modes": { "mpv": "proxy" } },
   "teresapoliticallearn": { "type": "voe", "modes": { "mpv": "proxy" } },
-  "derricknationtop": { "type": "voe", "modes": { "mpv": "proxy" } }
+  "derricknationtop": { "type": "voe", "modes": { "mpv": "proxy" } },
+  "brittanytotalunder": { "type": "voe", "modes": { "mpv": "proxy" } },
+  "megankiddifference": { "type": "voe", "modes": { "mpv": "proxy" } },
+  "caseyseemavoid": { "type": "voe", "modes": { "mpv": "proxy" } },
+  "shanelocaldog": { "type": "voe", "modes": { "mpv": "proxy" } },
+  "arianathankspecial": { "type": "voe", "modes": { "mpv": "proxy" } },
+  "allisonargueworker": { "type": "voe", "modes": { "mpv": "proxy" } },
+  "loritrainingstate": { "type": "voe", "modes": { "mpv": "proxy" } },
+  "jamespatterncamera": { "type": "voe", "modes": { "mpv": "proxy" } },
+  "claireguessthousand": { "type": "voe", "modes": { "mpv": "proxy" } }
 }

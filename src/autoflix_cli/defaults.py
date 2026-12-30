@@ -45,7 +45,7 @@ DEFAULT_PLAYERS = {
     "fsvid": {"type": "xupload"},
   "waaw": {"type": "default"},
     "darkibox": {"type": "default"},
-    "minochinos": {"type": "default"},
+    "minochinos": {"type": "vidhigh"},
     "movearnpre": {
         "type": "default",
         "referrer": "full",
@@ -53,12 +53,10 @@ DEFAULT_PLAYERS = {
         "sec_headers": "Sec-Fetch-Dest:empty;Sec-Fetch-Mode:cors;Sec-Fetch-Site:same-origin",
     },
     "smoothpre": {
-        "type": "default",
-        "referrer": "full",
-        "alt-used": True,
-        "sec_headers": "Sec-Fetch-Dest:empty;Sec-Fetch-Mode:cors;Sec-Fetch-Site:cross-site;Content-Cache: no-cache",
+        "type": "vidhigh",
         "mode": "proxy",
     },
+    "vidhigh": {"type": "vidhigh"},
     "vidhideplus": {"type": "default"},
     "dinisglows": {
         "type": "default",
@@ -128,13 +126,21 @@ DEFAULT_PLAYERS = {
     "voe.sx": { "type": "voe" },
     "jeremyparticipantanything": { "type": "voe" },
     "teresapoliticallearn": { "type": "voe" },
-    "derricknationtop": { "type": "voe" }
+    "derricknationtop": { "type": "voe" },
+    "brittanytotalunder": { "type": "voe" },
+    "megankiddifference": { "type": "voe" },
+    "caseyseemavoid": { "type": "voe" },
+    "shanelocaldog": { "type": "voe" },
+    "arianathankspecial": { "type": "voe" },
+    "allisonargueworker": { "type": "voe" },
+    "loritrainingstate": { "type": "voe" },
+    "jamespatterncamera": { "type": "voe" },
+    "claireguessthousand": { "type": "voe" }
 }
 
 DEFAULT_NEW_URL = {
     "lulustream": "luluvdo",
     "vidoza.net": "videzz.net",
-    "oneupload.to": "oneupload.net",
     "uqload.cx": "uqload.is",
     # Dinisglows Player
     "mivalyo": "dinisglows",
