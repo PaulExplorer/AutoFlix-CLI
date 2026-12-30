@@ -1,6 +1,6 @@
 import re
 
-from ..anilist import anilist_client
+from ..anilist import AniListRateLimitError, anilist_client
 from ..cli_utils import (
     clean_title,
     clear_screen,
@@ -47,6 +47,7 @@ def handle_anilist_continue():
             "📅 Planning / To Watch (PLANNING)",
             "✅ Completed (COMPLETED)",
             "❌ Dropped (DROPPED)",
+            "💡 Recommendations",
             "← Back to Main Menu",
         ]
 
@@ -60,6 +61,8 @@ def handle_anilist_continue():
             _browse_anilist_list(user["id"], "COMPLETED", "Completed")
         elif choice == 3:
             _browse_anilist_list(user["id"], "DROPPED", "Dropped")
+        elif choice == 4:
+            _browse_recommendations(user["id"])
         else:
             break
 
@@ -124,6 +127,119 @@ def _browse_anilist_list(user_id: int, status: str, display_name: str):
 
         # After action, refresh the list
         entries = anilist_client.get_user_list(user_id, status)
+
+
+def _browse_recommendations(user_id: int):
+    """Browse personalized recommendations aggregated from the user's lists.
+
+    The client batches and caches the underlying calls (see
+    ``AniListClient.get_personalized_recommendations``), and this screen
+    works on the in-memory result only, so navigating back and forth
+    costs no extra AniList requests.
+    """
+    print_info("Fetching your recommendations from AniList...")
+
+    try:
+        recommendations = anilist_client.get_personalized_recommendations(user_id)
+    except AniListRateLimitError as e:
+        from ..cli_utils import pause
+
+        print_warning(
+            f"AniList rate limit reached. Please retry in ~{e.retry_after}s."
+        )
+        pause()
+        return
+
+    if not recommendations:
+        from ..cli_utils import pause
+
+        print_warning(
+            "No recommendations found. Complete (ideally score) some anime first."
+        )
+        pause()
+        return
+
+    while recommendations:
+        clear_screen()
+        print_header("💡 Recommendations")
+
+        display_options = []
+        for reco in recommendations:
+            media = reco["media"]
+            title = media["title"]["english"] or media["title"]["romaji"]
+            details = []
+            if media.get("seasonYear"):
+                details.append(str(media["seasonYear"]))
+            if media.get("format"):
+                details.append(media["format"])
+            if isinstance(media.get("episodes"), int):
+                details.append(f"{media['episodes']} ep")
+            if media.get("averageScore"):
+                details.append(f"⭐ {media['averageScore']}")
+            sources = reco.get("sources") or []
+            if sources and sources[0].get("title"):
+                suffix = f"via {sources[0]['title']}"
+                if len(sources) > 1:
+                    suffix += f" +{len(sources) - 1}"
+                details.append(suffix)
+            display_options.append(
+                f"{title} ({' · '.join(details)})" if details else title
+            )
+
+        display_options.append("← Back")
+
+        choice_idx = select_from_list(display_options, "Select Recommendation:")
+        if choice_idx == len(recommendations):  # Back
+            return
+
+        outcome = _handle_recommendation_actions(user_id, recommendations[choice_idx])
+        if outcome == "planning":
+            # Removed locally: no refetch needed (rate-limit friendly).
+            recommendations.pop(choice_idx)
+
+
+def _handle_recommendation_actions(user_id: int, recommendation: dict):
+    """Watch a recommendation, or add it to Planning. Returns the outcome."""
+    media = dict(recommendation["media"])
+    title_dict = media.get("title") or {}
+    media_title = title_dict.get("english") or title_dict.get("romaji") or "?"
+    media_id = recommendation["mediaId"]
+
+    clear_screen()
+    print_header(f"💡 {media_title}")
+    # Normalise the fields _continue_watching_entry indexes directly, so a
+    # recommendation without cover/episodes cannot crash the watch flow.
+    media.setdefault("episodes", None)
+    if not isinstance(media.get("coverImage"), dict):
+        media["coverImage"] = {}
+    media["title"] = {
+        "romaji": title_dict.get("romaji"),
+        "english": title_dict.get("english"),
+        "native": title_dict.get("native"),
+    }
+
+    actions = [
+        "▶ Watch Now",
+        "📅 Add to Planning",
+        "← Back to Recommendations",
+    ]
+    action_idx = select_from_list(actions, "Action:")
+
+    if action_idx == 0:  # Watch Now, through the usual provider flow
+        synthetic_entry = {"mediaId": media_id, "progress": 0, "media": media}
+        _continue_watching_entry(user_id, synthetic_entry)
+        return "watched"
+    if action_idx == 1:  # Add to Planning
+        from ..cli_utils import pause
+
+        added = anilist_client.update_status(media_id, "PLANNING", 0)
+        if added:
+            print_success("Added to Planning!")
+        else:
+            print_error("Failed to update status.")
+        pause()
+        return "planning" if added else None
+    return None
 
 
 def _handle_entry_actions(user_id: int, entry: dict, current_status: str, entries: list):
