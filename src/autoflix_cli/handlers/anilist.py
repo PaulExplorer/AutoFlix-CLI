@@ -1,9 +1,13 @@
+import math
 import re
+import time
 
-from ..anilist import anilist_client
+from ..anilist import AniListRateLimitError, anilist_client
 from ..cli_utils import (
     clean_title,
     clear_screen,
+    confirm,
+    console,
     get_user_input,
     print_error,
     print_header,
@@ -47,6 +51,7 @@ def handle_anilist_continue():
             "📅 Planning / To Watch (PLANNING)",
             "✅ Completed (COMPLETED)",
             "❌ Dropped (DROPPED)",
+            "💡 Recommendations",
             "← Back to Main Menu",
         ]
 
@@ -60,6 +65,8 @@ def handle_anilist_continue():
             _browse_anilist_list(user["id"], "COMPLETED", "Completed")
         elif choice == 3:
             _browse_anilist_list(user["id"], "DROPPED", "Dropped")
+        elif choice == 4:
+            _browse_recommendations(user["id"])
         else:
             break
 
@@ -124,6 +131,288 @@ def _browse_anilist_list(user_id: int, status: str, display_name: str):
 
         # After action, refresh the list
         entries = anilist_client.get_user_list(user_id, status)
+
+
+def _browse_recommendations(user_id: int):
+    """Browse personalized recommendations aggregated from the user's lists.
+
+    The client batches and caches the underlying calls (see
+    ``AniListClient.get_personalized_recommendations``), and this screen
+    works on the in-memory result only, so navigating back and forth
+    costs no extra AniList requests. Selecting a title opens its detail
+    sheet; a separate row offers the deeper (more seeds) search, which
+    is the only path allowed to wait out a rate-limit window, and only
+    after explicit confirmation.
+    """
+    print_info("Fetching your recommendations from AniList...")
+
+    try:
+        recommendations = anilist_client.get_personalized_recommendations(user_id)
+    except AniListRateLimitError as e:
+        from ..cli_utils import pause
+
+        print_warning(
+            f"AniList rate limit reached. Please retry in ~{e.retry_after}s."
+        )
+        pause()
+        return
+
+    if not recommendations:
+        from ..cli_utils import pause
+
+        print_warning(
+            "No recommendations found. Complete (ideally score) some anime first."
+        )
+        pause()
+        return
+
+    deep_done = False
+    while recommendations:
+        clear_screen()
+        print_header("💡 Recommendations")
+
+        display_options = []
+        for reco in recommendations:
+            media = reco["media"]
+            title = media["title"]["english"] or media["title"]["romaji"]
+            details = []
+            if media.get("seasonYear"):
+                details.append(str(media["seasonYear"]))
+            if media.get("format"):
+                details.append(media["format"])
+            if isinstance(media.get("episodes"), int):
+                details.append(f"{media['episodes']} ep")
+            if media.get("averageScore"):
+                details.append(f"⭐ {media['averageScore']}")
+            sources = reco.get("sources") or []
+            if sources and sources[0].get("title"):
+                suffix = f"via {sources[0]['title']}"
+                if len(sources) > 1:
+                    suffix += f" +{len(sources) - 1}"
+                details.append(suffix)
+            display_options.append(
+                f"{title} ({' · '.join(details)})" if details else title
+            )
+
+        deep_row_idx = None
+        if not deep_done:
+            deep_row_idx = len(display_options)
+            display_options.append("🔍 Deep search (more seeds)")
+        display_options.append("← Back")
+        back_idx = len(display_options) - 1
+
+        choice_idx = select_from_list(display_options, "Select Recommendation:")
+        if choice_idx == back_idx:
+            return
+        if deep_row_idx is not None and choice_idx == deep_row_idx:
+            deep_recos = _deep_search(user_id)
+            if deep_recos:
+                recommendations = deep_recos
+                deep_done = True
+            continue
+
+        outcome = _handle_recommendation_actions(user_id, recommendations[choice_idx])
+        if outcome == "planning":
+            # Removed locally: no refetch needed (rate-limit friendly).
+            recommendations.pop(choice_idx)
+
+
+def _wait_for_rate_limit(seconds: int) -> bool:
+    """Count down a rate-limit wait in interruptible 5 s slices.
+
+    Returns ``False`` when the user aborts with Ctrl-C, so the caller can
+    fall back to the list already on screen instead of crashing.
+    """
+    print_info(f"Waiting ~{seconds}s for the AniList rate-limit window...")
+    remaining = float(seconds)
+    try:
+        while remaining > 0:
+            chunk = min(5.0, remaining)
+            time.sleep(chunk)
+            remaining -= chunk
+            if remaining > 0:
+                print_info(f"… {math.ceil(remaining)}s left")
+    except KeyboardInterrupt:
+        print_warning("Wait aborted.")
+        return False
+    return True
+
+
+def _deep_search(user_id: int):
+    """Fetch the deeper recommendation set, waiting only if confirmed.
+
+    Returns the new list, or ``None`` to keep showing the current one.
+    A single post-wait attempt is made: if the budget is still too small
+    (shared IP, other AniList clients), the client raises and we give up
+    cleanly instead of looping on waits.
+    """
+    from ..cli_utils import pause
+
+    wait = anilist_client.rate_limit_wait_seconds(needed=10)
+    if wait:
+        if not confirm(
+            f"Deep search needs more AniList budget. Wait ~{wait}s for the "
+            "rate-limit window to reset?",
+            default=True,
+        ):
+            print_info("Deep search cancelled.")
+            return None
+        if not _wait_for_rate_limit(wait):
+            return None
+
+    print_info("Fetching deeper recommendations from AniList...")
+    try:
+        recommendations = anilist_client.get_personalized_recommendations(
+            user_id, deep=True
+        )
+    except AniListRateLimitError as e:
+        print_warning(
+            f"AniList rate limit reached. Please retry in ~{e.retry_after}s."
+        )
+        pause()
+        return None
+
+    if not recommendations:
+        print_warning("Deep search found no additional recommendations.")
+        pause()
+        return None
+    print_success("Deep recommendations loaded.")
+    return recommendations
+
+
+def _show_recommendation_details(recommendation: dict):
+    """Print a recommendation's detail sheet (description, tags, …).
+
+    Details are fetched lazily for this one title (one budget unit,
+    cached by the client). On a rate limit, fall back to the fields the
+    candidate batch already carried. Returns the details dict or None.
+    """
+    media = recommendation["media"]
+    media_id = recommendation["mediaId"]
+
+    details = None
+    try:
+        details = anilist_client.get_media_details(media_id)
+    except AniListRateLimitError:
+        print_warning(
+            "AniList rate limit: showing basic info only for now."
+        )
+
+    def field(name):
+        if details and details.get(name) is not None:
+            return details[name]
+        return media.get(name)
+
+    meta = []
+    if field("format"):
+        meta.append(str(field("format")))
+    if field("seasonYear"):
+        season = f"{field('season')} {field('seasonYear')}" if field("season") else str(field("seasonYear"))
+        meta.append(season.strip())
+    if isinstance(field("episodes"), int):
+        ep = f"{field('episodes')} episodes"
+        if isinstance(field("duration"), int):
+            ep += f" · {field('duration')} min each"
+        meta.append(ep)
+    if field("status"):
+        meta.append(str(field("status")).replace("_", " ").title())
+    if meta:
+        print_info(" · ".join(meta))
+
+    if field("averageScore") or field("popularity"):
+        bits = []
+        if field("averageScore"):
+            bits.append(f"⭐ Score {field('averageScore')}/100")
+        if field("popularity"):
+            bits.append(f"👥 {field('popularity')} members")
+        print_info(" · ".join(bits))
+
+    genres = field("genres") or []
+    if genres:
+        print_info(f"Genres: {', '.join(genres)}")
+
+    if details:
+        tags = details.get("tags") or []
+        top_tags = sorted(
+            (t for t in tags if isinstance(t, dict) and t.get("name")),
+            key=lambda t: -(t.get("rank") or 0),
+        )[:5]
+        if top_tags:
+            print_info(
+                "Tags: " + ", ".join(
+                    f"{t['name']} ({t['rank']}%)" if isinstance(t.get("rank"), int) else t["name"]
+                    for t in top_tags
+                )
+            )
+        if details.get("source"):
+            print_info(f"Source: {details['source'].replace('_', ' ').title()}")
+        studios = [
+            n["name"]
+            for n in ((details.get("studios") or {}).get("nodes") or [])
+            if isinstance(n, dict) and n.get("name")
+        ]
+        if studios:
+            print_info(f"Studio: {', '.join(studios)}")
+        next_ep = details.get("nextAiringEpisode") or {}
+        if next_ep.get("episode"):
+            print_info(f"Next episode: {next_ep['episode']}")
+
+    description = details.get("description") if details else None
+    if description:
+        console.print()
+        # markup=False: a synopsis is free text, brackets and all.
+        console.print(description, markup=False)
+    elif details:
+        print_info("No synopsis available.")
+    return details
+
+
+def _handle_recommendation_actions(user_id: int, recommendation: dict):
+    """Watch a recommendation, or add it to Planning. Returns the outcome."""
+    media = dict(recommendation["media"])
+    title_dict = media.get("title") or {}
+    media_title = title_dict.get("english") or title_dict.get("romaji") or "?"
+    media_id = recommendation["mediaId"]
+
+    clear_screen()
+    print_header(f"💡 {media_title}")
+    # Normalise the fields _continue_watching_entry indexes directly, so a
+    # recommendation without cover/episodes cannot crash the watch flow.
+    media.setdefault("episodes", None)
+    if not isinstance(media.get("coverImage"), dict):
+        media["coverImage"] = {}
+    media["title"] = {
+        "romaji": title_dict.get("romaji"),
+        "english": title_dict.get("english"),
+        "native": title_dict.get("native"),
+    }
+
+    # Clicking a recommendation first shows its detail sheet (synopsis,
+    # genres, tags, …), then offers the watch/planning actions below.
+    _show_recommendation_details(recommendation)
+
+    actions = [
+        "▶ Watch Now",
+        "📅 Add to Planning",
+        "← Back to Recommendations",
+    ]
+    action_idx = select_from_list(actions, "Action:")
+
+    if action_idx == 0:  # Watch Now, through the usual provider flow
+        synthetic_entry = {"mediaId": media_id, "progress": 0, "media": media}
+        _continue_watching_entry(user_id, synthetic_entry)
+        return "watched"
+    if action_idx == 1:  # Add to Planning
+        from ..cli_utils import pause
+
+        added = anilist_client.update_status(media_id, "PLANNING", 0)
+        if added:
+            print_success("Added to Planning!")
+        else:
+            print_error("Failed to update status.")
+        pause()
+        return "planning" if added else None
+    return None
 
 
 def _handle_entry_actions(user_id: int, entry: dict, current_status: str, entries: list):
