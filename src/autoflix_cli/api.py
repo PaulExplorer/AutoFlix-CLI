@@ -27,8 +27,7 @@ import urllib.parse
 from urllib.parse import quote
 
 from . import proxy as _proxy
-from .scraping import anime_sama, coflix, french_stream, voiranime
-from .scraping import franime as franime_scraper
+from .providers import all_providers, get_provider, normalize_key
 from .scraping.goldenanime import goldenanime
 from .scraping.goldenms import goldenms_extractor
 from .scraping.movix import movix
@@ -46,6 +45,7 @@ __all__ = [
     "extract",
     "get",
     "media",
+    "provider_descriptions",
     "proxy_url",
     "search",
     "start_proxy",
@@ -176,58 +176,55 @@ class Content:
 # Provider registry
 # ---------------------------------------------------------------------------
 
-PROVIDERS = {
-    "coflix": "Movies and series (VF/VOSTFR)",
-    "anime-sama": "Anime catalogue (VOSTFR, VF and more, seasons playable per language)",
-    "french-stream": "French catalogue (movies and series)",
-    "voiranime": "Anime catalogue (VOSTFR/VF, players resolved per episode)",
-    "franime": "Anime catalogue (VO/VF, players resolved per episode)",
-}
+# Order of the text-search providers in PROVIDERS/search() results,
+# as historically exposed. Providers registered later are appended.
+_API_ORDER = ("coflix", "anime-sama", "french-stream", "voiranime", "franime")
 
-# Providers the search() merged mode runs on (i.e. all of them).
-_TEXT_PROVIDERS = list(PROVIDERS.keys())
 
-# Anime-Sama language codes used to detect a season URL
-# (a season page ends with the language, e.g. .../saison1/vostfr).
-_SAMA_LANG_CODES = {"vostfr", "vf", "vj", "vcn", "vqc", "vkr", "va", "vf1", "vf2"}
+def _api_providers() -> list:
+    """Providers exposed by search()/get(), in historical order."""
+    by_api_key = {
+        p.api_key: p for p in all_providers() if p.api_key is not None
+    }
+    ordered = [by_api_key[k] for k in _API_ORDER if k in by_api_key]
+    ordered += [p for k, p in by_api_key.items() if k not in _API_ORDER]
+    return ordered
+
+
+def provider_descriptions() -> dict:
+    """Live ``{api_key: description}`` map, built from the registry."""
+    return {p.api_key: p.api_description for p in _api_providers()}
+
+
+PROVIDERS = provider_descriptions()
 
 
 def _norm_provider(provider) -> str:
     """Normalize or validate a provider name (case, underscore/space/hyphen)."""
-    name = str(provider).strip().lower().replace("_", "-").replace(" ", "-")
-    if name not in PROVIDERS:
-        raise ValueError(f"Unknown provider {provider!r}. Valid: {', '.join(_TEXT_PROVIDERS)}")
+    name = normalize_key(provider)
+    valid = [p.api_key for p in _api_providers()]
+    if name not in valid:
+        raise ValueError(f"Unknown provider {provider!r}. Valid: {', '.join(valid)}")
     return name
+
+
+def _provider_by_api_key(api_key: str):
+    return get_provider(api_key)
 
 
 def _infer_provider(url: str):
     """Guess the provider from a URL. None when it is not recognizable."""
-    u = str(url).lower()
-    if "coflix" in u:
-        return "coflix"
-    if "anime-sama" in u or "/catalogue/" in u:
-        return "anime-sama"
-    if "french-stream" in u:
-        return "french-stream"
-    if "voiranime" in u:
-        return "voiranime"
-    if "franime" in u:
-        return "franime"
+    for provider in _api_providers():
+        if provider.matches_url(url):
+            return provider.api_key
     return None
 
 
-def _ready(provider: str):
+def _ready(provider) -> None:
     """Lazy per-provider initialization (base URL discovery where needed)."""
-    if provider == "coflix":
-        coflix.get_website_url()
-    elif provider == "anime-sama":
-        anime_sama.get_website_url()
-    elif provider == "voiranime":
-        voiranime.get_website_url()
-    elif provider == "franime":
-        franime_scraper.get_website_url()
-    elif provider == "french-stream":
-        french_stream.get_website_url()
+    if isinstance(provider, str):
+        provider = _provider_by_api_key(provider)
+    provider.ready()
 
 
 # ---------------------------------------------------------------------------
@@ -248,22 +245,18 @@ def search(query: str, provider: str = None) -> list[Result]:
         List of :class:`Result`. If every provider fails an exception is
         raised; individual failures are skipped in merged mode.
     """
-    providers = [_norm_provider(provider)] if provider else _TEXT_PROVIDERS
+    if provider:
+        providers = [_provider_by_api_key(_norm_provider(provider))]
+    else:
+        providers = _api_providers()
 
     results: list[Result] = []
     last_error = None
     for p in providers:
         try:
             _ready(p)
-            module = {
-                "coflix": coflix,
-                "anime-sama": anime_sama,
-                "french-stream": french_stream,
-                "voiranime": voiranime,
-                "franime": franime_scraper,
-            }[p]
-            for r in module.search(query):
-                results.append(Result(p, r.title, r.url, r.img, r.genres))
+            for r in p.search_fn(query):
+                results.append(Result(p.api_key, r.title, r.url, r.img, r.genres))
         except Exception as e:
             last_error = e
             if provider:  # single provider: fail loudly
@@ -324,143 +317,19 @@ def get(provider=None, url: str = None):
     if provider is None:
         provider = _infer_provider(url)
         if provider is None:
+            valid = ", ".join(p.api_key for p in _api_providers())
             raise ValueError(
                 "Could not determine the provider from this URL: pass "
-                f"provider= explicitly ({', '.join(_TEXT_PROVIDERS)})."
+                f"provider= explicitly ({valid})."
             )
 
     name = _norm_provider(provider)
-    _ready(name)
+    entry = _provider_by_api_key(name)
+    _ready(entry)
+    if entry.resolve is None:
+        raise ValueError(f"Provider {name!r} does not support get().")
+    return entry.resolve(url)
 
-    if name == "coflix":
-        if "/episode/" in url:
-            ep = coflix.get_episode(url)
-            players = [Player(p.name, p.url, name) for p in ep.players]
-            return Episode(ep.title, url, players, name)
-        c = coflix.get_content(url)
-        if isinstance(c, coflix.CoflixMovie):
-            players = [Player(p.name, p.url, name) for p in c.players]
-            return Content(name, "movie", c.title, url, c.img, c.genres, players=players)
-        seasons = [
-            Season(s.title, None, [Episode(e.title, e.url, None, name) for e in s.episodes], name)
-            for s in c.seasons
-        ]
-        return Content(name, "series", c.title, url, c.img, c.genres, seasons=seasons)
-
-    if name == "anime-sama":
-        if url.rstrip("/").rsplit("/", 1)[-1] in _SAMA_LANG_CODES:
-            return _sama_season(url, name)
-        s = anime_sama.get_series(url)
-        seasons = [Season(sa.title, sa.url, None, name) for sa in s.seasons]
-        return Content(name, "series", s.title, url, s.img, s.genres, seasons=seasons)
-
-    if name == "french-stream":
-        c = french_stream.get_content(url)
-        if isinstance(c, french_stream.FrenchStreamMovie):
-            players = [Player(p.name, p.url, name) for p in c.players]
-            return Content(name, "movie", c.title, url, c.img, c.genres, players=players)
-        # FrenchStreamSeason: episodes keyed by language.
-        seasons = [
-            Season(
-                lang,
-                c.url,
-                [Episode(f"{ep.title}", None, [Player(p.name, p.url, name) for p in ep.players], name) for ep in eps],
-                name,
-            )
-            for lang, eps in c.episodes.items()
-        ]
-        return Content(name, "season", c.title, url, None, [], seasons=seasons)
-
-    if name == "franime":
-        # Shorthand episode URL (see below): resolve its players now.
-        if url.startswith("franime://"):
-            parts = url[len("franime://"):].split("/")
-            anime_id, season_index, lang, episode_index = (
-                parts[0], int(parts[1]), parts[2], int(parts[3])
-            )
-            episode = _franime_episode(anime_id, season_index, lang, episode_index)
-            players = [Player(p.name, p.url, name) for p in franime_scraper.resolve_players(
-                anime_id, season_index, episode, lang
-            )]
-            return Episode(episode.title, url, players, name)
-
-        m = franime_scraper.season_url_re.search(url)
-        if m:
-            anime_id, season_index = m.group(1), int(m.group(2))
-            season = franime_scraper.get_season(url)
-            multi = len(season.lang) > 1
-            seasons = [
-                Season(
-                    lang if multi else season.title,
-                    url,
-                    [Episode(
-                        e.title,
-                        f"franime://{anime_id}/{season_index}/{lang.lower()}/{e.index}",
-                        None,
-                        name,
-                    ) for e in eps],
-                    name,
-                )
-                for lang, eps in season.episodes.items() if eps
-            ]
-            return Content(name, "season", season.title, url, None, [], seasons=seasons)
-
-        s = franime_scraper.get_series(url)
-        seasons = [Season(sa.title, sa.url, None, name) for sa in s.seasons]
-        return Content(name, "series", s.title, s.url, s.img, s.genres, seasons=seasons)
-
-    if name == "voiranime":
-        if voiranime.is_episode_url(url):
-            episode = voiranime.get_episode(url)
-            players = [Player(p.name, p.url, name) for p in episode.players]
-            return Episode(episode.title, url, players, name)
-
-        soup, page_url = voiranime.get_page(url)
-        if voiranime.page_has_seasons(soup):
-            series = voiranime.parse_series(soup, page_url)
-            seasons = [Season(sa.title, sa.url, None, name) for sa in series.seasons]
-            return Content(
-                name, "series", series.title, series.url,
-                series.img, series.genres, seasons=seasons,
-            )
-
-        season = voiranime.parse_season(soup, page_url)
-        multi = len(season.langs) > 1
-        seasons = [
-            Season(
-                lang if multi else season.title,
-                page_url,
-                [Episode(e.title, e.url, None, name) for e in eps],
-                name,
-            )
-            for lang, eps in season.episodes.items() if eps
-        ]
-        return Content(name, "season", season.title, page_url, None, [], seasons=seasons)
-
-
-def _franime_episode(anime_id, season_index: int, lang: str, episode_index: int):
-    """Fetch the FranimeEpisode object of one language slot of an episode."""
-    season = franime_scraper.get_season(franime_scraper.season_url(anime_id, season_index))
-    for episode in season.episodes.get(lang.upper(), []):
-        if episode.index == episode_index:
-            return episode
-    raise ValueError(f"No episode {episode_index} in FRAnime season (lang {lang}).")
-
-
-def _sama_season(url: str, name: str):
-    """Load an Anime-Sama season page and merge its languages."""
-    season = anime_sama.get_season(url, resolve_links=True)
-    multi = len(season.lang) > 1
-    seasons = [
-        Season(
-            lang if multi else season.title,
-            url,
-            [Episode(e.title, None, [Player(p.name, p.url, name) for p in e.players], name) for e in eps],
-            name,
-        )
-        for lang, eps in season.episodes.items() if eps
-    ]
-    return Content(name, "season", season.title, url, None, [], seasons=seasons)
 
 
 # ---------------------------------------------------------------------------
@@ -504,12 +373,13 @@ def _default_headers(url, provider, headers: dict = None) -> dict:
         name = _infer_provider(str(url).lower())
 
     headers = dict(headers or {})
-    if name == "coflix":
-        coflix.get_website_url()
-        headers.setdefault("Referer", coflix.website_origin)
-    elif name == "voiranime":
-        voiranime.get_website_url()
-        headers.setdefault("Referer", voiranime.website_origin + "/")
+    if name:
+        entry = _provider_by_api_key(name)
+        if entry.referer_suffix is not None and entry.scraper is not None:
+            _ready(entry)
+            headers.setdefault(
+                "Referer", entry.scraper.website_origin + entry.referer_suffix
+            )
     return headers
 
 

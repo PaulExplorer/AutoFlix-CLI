@@ -57,8 +57,8 @@ def _build_parser() -> argparse.ArgumentParser:
     # Options
     parser.add_argument(
         "--provider", metavar="NAME", help="restrict to one provider "
-        "(coflix, anime-sama, french-stream, voiranime, franime); auto-detected "
-        "from --url/--extract when the URL speaks for itself"
+        "(see --providers); auto-detected from --url/--extract when the URL "
+        "speaks for itself"
     )
     parser.add_argument(
         "--json", action="store_true",
@@ -202,10 +202,11 @@ def run_cli(argv: list[str]) -> int:
             return 0
 
         if args.providers:
+            descriptions = api.provider_descriptions()
             if args.json:
-                print(json.dumps(api.PROVIDERS, indent=2))
+                print(json.dumps(descriptions, indent=2))
             else:
-                for name, desc in api.PROVIDERS.items():
+                for name, desc in descriptions.items():
                     console.print(f"  [magenta]{name:<14}[/magenta] {desc}")
             return 0
     except KeyboardInterrupt:

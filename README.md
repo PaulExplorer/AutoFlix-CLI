@@ -79,6 +79,9 @@ cd autoflix-cli
 pip install -e .
 ```
 
+Providers are declared in `src/autoflix_cli/providers/` — see
+[docs/ADDING_A_PROVIDER.md](docs/ADDING_A_PROVIDER.md) to add one.
+
 ## 📚 Credits
 
 This project uses logic and inspiration from several open-source projects:
