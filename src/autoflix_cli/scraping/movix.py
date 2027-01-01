@@ -691,3 +691,54 @@ def search(query: str) -> list[SearchResult]:
                 )
             )
     return results
+
+
+def season_map(
+    tmdb_id: int, imdb_id: str | None = None
+) -> dict[int, list[tuple[int, str]]]:
+    """Season/episode list from TMDB, with a Cinemeta fallback.
+
+    Movix catalogs are keyed by TMDB, so those numbers are authoritative. Only
+    when the TMDB proxy is unreachable does the caller fall back to the
+    Cinemeta episode list (IMDB numbering), which keeps series usable in a
+    degraded mode.
+    """
+    result = _tmdb_season_map(tmdb_id)
+    if not result and imdb_id:
+        result = _cinemeta_season_map(imdb_id)
+    return result
+
+
+def _tmdb_season_map(tmdb_id: int) -> dict[int, list[tuple[int, str]]]:
+    result: dict[int, list[tuple[int, str]]] = {}
+    if not tmdb_id:
+        return result
+    for season in metadata.tmdb_seasons(tmdb_id):
+        if season <= 0:
+            continue
+        episodes = metadata.tmdb_season_episodes(tmdb_id, season)
+        result[season] = [
+            (episode["episode"], episode.get("name") or f"Episode {episode['episode']}")
+            for episode in episodes
+            if episode.get("episode")
+        ]
+    return result
+
+
+def _cinemeta_season_map(imdb_id: str) -> dict[int, list[tuple[int, str]]]:
+    result: dict[int, list[tuple[int, str]]] = {}
+    for video in metadata.cinemeta_meta(imdb_id, is_movie=False).get("videos") or []:
+        if not isinstance(video, dict):
+            continue
+        try:
+            season = int(video.get("season"))
+            episode = int(video.get("episode"))
+        except (TypeError, ValueError):
+            continue
+        if season <= 0 or episode <= 0:
+            continue
+        name = video.get("name") or f"Episode {episode}"
+        result.setdefault(season, []).append((episode, name))
+    for episodes in result.values():
+        episodes.sort(key=lambda item: item[0])
+    return result
