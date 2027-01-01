@@ -29,9 +29,9 @@ from urllib.parse import quote
 from . import proxy as _proxy
 from .scraping import anime_sama, coflix, french_stream, voiranime
 from .scraping import franime as franime_scraper
+from .scraping import movix as movix_scraper
 from .scraping.goldenanime import goldenanime
 from .scraping.goldenms import goldenms_extractor
-from .scraping.movix import movix
 from .scraping.player import get_hls_link as _get_hls_link
 from .scraping.player import is_supported as _is_supported
 
@@ -182,6 +182,7 @@ PROVIDERS = {
     "french-stream": "French catalogue (movies and series)",
     "voiranime": "Anime catalogue (VOSTFR/VF, players resolved per episode)",
     "franime": "Anime catalogue (VO/VF, players resolved per episode)",
+    "movix": "Movies and series (TMDB-keyed catalogs, VF/VOSTFR)",
 }
 
 # Providers the search() merged mode runs on (i.e. all of them).
@@ -203,6 +204,8 @@ def _norm_provider(provider) -> str:
 def _infer_provider(url: str):
     """Guess the provider from a URL. None when it is not recognizable."""
     u = str(url).lower()
+    if u.startswith("movix:"):
+        return "movix"
     if "coflix" in u:
         return "coflix"
     if "anime-sama" in u or "/catalogue/" in u:
@@ -228,6 +231,8 @@ def _ready(provider: str):
         franime_scraper.get_website_url()
     elif provider == "french-stream":
         french_stream.get_website_url()
+    elif provider == "movix":
+        movix_scraper.get_website_url()
 
 
 # ---------------------------------------------------------------------------
@@ -241,7 +246,7 @@ def search(query: str, provider: str = None) -> list[Result]:
     Args:
         query: Text to look up (title, keywords...).
         provider: Optional provider name (``"coflix"``, ``"anime-sama"``,
-            ``"french-stream"``, ``"voiranime"``, ``"franime"``). ``None`` searches them all
+            ``"french-stream"``, ``"voiranime"``, ``"franime"``, ``"movix"``). ``None`` searches them all
             and merges the results (each tagged with ``.provider``).
 
     Returns:
@@ -261,6 +266,7 @@ def search(query: str, provider: str = None) -> list[Result]:
                 "french-stream": french_stream,
                 "voiranime": voiranime,
                 "franime": franime_scraper,
+                "movix": movix_scraper,
             }[p]
             for r in module.search(query):
                 results.append(Result(p, r.title, r.url, r.img, r.genres))
@@ -284,7 +290,7 @@ def get(provider=None, url: str = None):
     Args:
         provider: Provider name, optionally omitted when ``url`` is a full
             URL that speaks for itself (coflix, anime-sama, french-stream,
-            voiranime, franime) — ``af.get(url_string)`` alone is accepted too. Or a
+            voiranime, franime, movix pseudo-urls) — ``af.get(url_string)`` alone is accepted too. Or a
             :class:`Result` (then ``url`` is ignored), or an
             :class:`Episode`/``Season`` with a ``url`` but no players.
         url: Content URL on that provider.
@@ -310,7 +316,9 @@ def get(provider=None, url: str = None):
         provider, url = None, provider
 
     # Accept any API object that carries its own navigation URL.
+    title_hint = None
     if isinstance(provider, (Result, Episode, Season, Content)) and url is None:
+        title_hint = getattr(provider, "title", None)
         provider, url = provider.provider, provider.url
 
     if url is None:
@@ -409,6 +417,9 @@ def get(provider=None, url: str = None):
         seasons = [Season(sa.title, sa.url, None, name) for sa in s.seasons]
         return Content(name, "series", s.title, s.url, s.img, s.genres, seasons=seasons)
 
+    if name == "movix":
+        return _movix_get(url, name, title_hint)
+
     if name == "voiranime":
         if voiranime.is_episode_url(url):
             episode = voiranime.get_episode(url)
@@ -461,6 +472,88 @@ def _sama_season(url: str, name: str):
         for lang, eps in season.episodes.items() if eps
     ]
     return Content(name, "season", season.title, url, None, [], seasons=seasons)
+
+
+def _parse_movix_url(url: str):
+    """Parse ``movix:<id>:movie|tv[:<season>[:<episode>]]`` pseudo-urls."""
+    parts = str(url).split(":")
+    if (
+        len(parts) < 3
+        or len(parts) > 5
+        or parts[0] != "movix"
+        or not parts[1]
+        or parts[2] not in ("movie", "tv")
+        or (parts[2] == "movie" and len(parts) > 3)
+    ):
+        raise ValueError(
+            f"Invalid Movix URL {url!r}: expected "
+            "movix:<tmdb-or-imdb-id>:movie|tv[:season[:episode]]."
+        )
+    season = episode = None
+    try:
+        if len(parts) >= 4:
+            season = int(parts[3])
+        if len(parts) >= 5:
+            episode = int(parts[4])
+    except ValueError:
+        raise ValueError(f"Invalid season/episode in Movix URL {url!r}.") from None
+    return parts[1], parts[2], season, episode
+
+
+def _movix_ids(raw_id: str, is_movie: bool):
+    """``(tmdb_id, imdb_id)`` for a Movix pseudo-url id (IMDB resolved lazily)."""
+    if raw_id.startswith("tt"):
+        tmdb_id = movix_scraper.metadata.find_tmdb_id(raw_id, is_movie)
+        if not tmdb_id:
+            raise ValueError(f"Could not resolve Movix title {raw_id!r} to a TMDB id.")
+        return tmdb_id, raw_id
+    try:
+        return int(raw_id), None
+    except ValueError:
+        raise ValueError(f"Invalid Movix id {raw_id!r}.") from None
+
+
+def _movix_players(entries, name: str) -> list[Player]:
+    return [
+        Player(entry.get("source") or "Movix", entry["url"], name)
+        for entry in entries or []
+        if entry.get("url")
+    ]
+
+
+def _movix_get(url: str, name: str, title_hint: str = None):
+    """Resolve a Movix pseudo-url (see :func:`_parse_movix_url`) to the model."""
+    raw_id, kind, season_no, episode_no = _parse_movix_url(url)
+    is_movie = kind == "movie"
+    tmdb_id, imdb_id = _movix_ids(raw_id, is_movie)
+    title = title_hint or f"Movix {raw_id}"
+
+    if is_movie:
+        entries = movix_scraper.movix.streams(tmdb_id, is_movie=True, imdb_id=imdb_id)
+        return Content(name, "movie", title, url, None, [], players=_movix_players(entries, name))
+
+    if episode_no is not None:
+        entries = movix_scraper.movix.streams(
+            tmdb_id, is_movie=False, season=season_no, episode=episode_no, imdb_id=imdb_id
+        )
+        return Episode(
+            f"S{season_no:02d}E{episode_no:02d}", url, _movix_players(entries, name), name
+        )
+
+    season_map = movix_scraper.season_map(tmdb_id, imdb_id)
+    if season_no is not None:
+        episodes = [
+            Episode(ep_name, f"movix:{raw_id}:tv:{season_no}:{ep_no}", None, name)
+            for ep_no, ep_name in season_map.get(season_no, [])
+        ]
+        season = Season(f"Season {season_no}", url, episodes, name)
+        return Content(name, "season", title, url, None, [], seasons=[season])
+
+    seasons = [
+        Season(f"Season {no}", f"movix:{raw_id}:tv:{no}", None, name)
+        for no in sorted(season_map)
+    ]
+    return Content(name, "series", title, url, None, [], seasons=seasons)
 
 
 # ---------------------------------------------------------------------------
@@ -591,7 +684,7 @@ def media(tmdb_id: int = None, season: int = None, episode: int = None, title: s
     )
     try:
         entries.extend(
-            movix.streams(
+            movix_scraper.movix.streams(
                 tmdb_id,
                 is_movie=season is None and episode is None,
                 season=season,
