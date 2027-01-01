@@ -27,7 +27,7 @@ from ..languages import get_language_label
 from ..player_manager import play_video
 from ..scraping import metadata, stream_probe
 from ..scraping import player as player_scraper
-from ..scraping.movix import movix
+from ..scraping.movix import movix, season_map
 from ..scraping.subtitles import subtitle_extractor
 from ..tracker import tracker
 from .playback import AUTO_OPTION
@@ -337,55 +337,8 @@ def _display_title(title, is_movie, season, episode):
     return f"{title} - S{season:02d}E{episode:02d}"
 
 
-def _season_map(
-    tmdb_id: int, imdb_id: str | None = None
-) -> dict[int, list[tuple[int, str]]]:
-    """Season/episode list from TMDB, with a Cinemeta fallback.
-
-    Movix catalogs are keyed by TMDB, so those numbers are authoritative. Only
-    when the TMDB proxy is unreachable does the handler fall back to the
-    Cinemeta episode list (IMDB numbering), which keeps series usable in a
-    degraded mode.
-    """
-    season_map = _tmdb_season_map(tmdb_id)
-    if not season_map and imdb_id:
-        season_map = _cinemeta_season_map(imdb_id)
-    return season_map
-
-
-def _tmdb_season_map(tmdb_id: int) -> dict[int, list[tuple[int, str]]]:
-    season_map: dict[int, list[tuple[int, str]]] = {}
-    if not tmdb_id:
-        return season_map
-    for season in metadata.tmdb_seasons(tmdb_id):
-        if season <= 0:
-            continue
-        episodes = metadata.tmdb_season_episodes(tmdb_id, season)
-        season_map[season] = [
-            (episode["episode"], episode.get("name") or f"Episode {episode['episode']}")
-            for episode in episodes
-            if episode.get("episode")
-        ]
-    return season_map
-
-
-def _cinemeta_season_map(imdb_id: str) -> dict[int, list[tuple[int, str]]]:
-    season_map: dict[int, list[tuple[int, str]]] = {}
-    for video in metadata.cinemeta_meta(imdb_id, is_movie=False).get("videos") or []:
-        if not isinstance(video, dict):
-            continue
-        try:
-            season = int(video.get("season"))
-            episode = int(video.get("episode"))
-        except (TypeError, ValueError):
-            continue
-        if season <= 0 or episode <= 0:
-            continue
-        name = video.get("name") or f"Episode {episode}"
-        season_map.setdefault(season, []).append((episode, name))
-    for episodes in season_map.values():
-        episodes.sort(key=lambda item: item[0])
-    return season_map
+# Kept under its handler name: menus and tests refer to it from here.
+_season_map = season_map
 
 
 def _ask_movie_or_series() -> bool | None:
