@@ -32,6 +32,7 @@ import autoflix_cli.api as af
   | `french-stream` | French catalogue (movies and series)         |
   | `voiranime`     | Anime catalogue (VOSTFR/VF)                  |
   | `franime`       | Anime catalogue (VO/VF)                      |
+  | `movix`         | Movies and series (TMDB catalogs, VF/VOSTFR) |
 
 - **Normalized data model** — every provider returns its own object types
   behind the scenes, but the API always exposes the same four classes:
@@ -99,7 +100,8 @@ The navigation primitive: resolves a provider URL into a normalized object,
 depending on what the URL actually points to.
 
 The provider is detected from the URL itself whenever possible
-(`coflix`, `anime-sama`, `french-stream`, `voiranime` in the URL), so a bare
+(`coflix`, `anime-sama`, `french-stream`, `voiranime` in the URL, plus Movix
+pseudo-urls), so a bare
 URL works: `af.get("https://coflix.ac/serie/mercredi/")`. A clearly unknown
 URL raises a `ValueError` asking for an explicit provider.
 
@@ -114,6 +116,12 @@ URL raises a `ValueError` asking for an explicit provider.
   with their players.
 - An episode page URL (e.g. a coflix `/episode/...` URL) returns an
   `Episode` with its players.
+- Movix navigates by pseudo-url instead of site pages:
+  `movix:<tmdb-or-imdb-id>:movie|tv[:season[:episode]]` (the `url` of a Movix
+  search result). Walk it like any provider — `af.get("movix:603:tv")`, then
+  each season, then each episode. Entries are catalog streams as-is: direct
+  `M3U8`/`MP4` ones are already playable, embed ones go through
+  `af.extract()` like any other `Player`.
 
 You can pass whole objects instead of names/URLs — `af.get(result)`,
 `af.get(season)` — whenever the object carries its own URL. Enum values are
